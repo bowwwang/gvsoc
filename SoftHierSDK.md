@@ -186,6 +186,28 @@ and keeping the same output setting. The
 [sparse attention guide](soft_hier_sdk/implementation/sw/SparseAttnAccess/README.md)
 describes data placement, configuration parameters and measurement boundaries.
 
+### Mem-on-logic 3D-DRAM test
+
+Architectures with `mem3d_enable = 1` (see the
+[mem-on-logic guide](pulp/pulp/chips/soft_hier_old/MEM3D.md)) stack one DRAMSys channel on
+every cluster. The test writes, reads back, exchanges between clusters, preloads and times
+transfers through these channels and through the edge HBM:
+
+```bash
+make -C "$SOFTHIER_IMPL" mem3d-run \
+  SOFTHIER_DATA_NOC=legacy \
+  MEM3D_ARCH_FILE="$SOFTHIER_IMPL/config/arch/mem3d_test.py" \
+  MEM3D_OUTPUT="$SOFTHIER_IMPL/build/mem3d_test_sdk_example"
+```
+
+It prepares `preload.elf` (ELF64 segments in every cluster's window), builds model and
+application, runs with `--preload`, requires `MEM3D_TEST_PASS`, and `check.py` verifies in the
+traces that 3D-DRAM requests reach the owning cluster's tile, pass the in-cluster arbiter and
+its DRAMSys channel. `REPORT.md` and `results.json` summarize per-cluster errors and the
+single-cluster / all-cluster read bandwidths. `config/arch/mem3d_test_alias.py` is the
+legacy-only variant with HBM node aliasing. The `mem3d_type` DRAMSys JSON must be available
+under `$DRAMSYS_PATH/dramsys_configs/` like the HBM configuration.
+
 ## 4. Select the data NoC
 
 `legacy` is the default. For FlooNoC v2, replace `SOFTHIER_DATA_NOC=legacy` with
