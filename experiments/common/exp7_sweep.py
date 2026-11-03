@@ -43,11 +43,15 @@ def mesh_cfg(n, **extra):
     return d
 
 
+MEM3D = dict(mem3d_enable='1', mem3d_type='"HBM2E-3600.json"', mem3d_addr_base='0x10000000000', mem3d_node_space='0xc0000000')
 CONFIGS = {
     'm4': mesh_cfg(4), 'm8': mesh_cfg(8), 'm16': mesh_cfg(16),
     'm8_voq1': mesh_cfg(8, noc_router_mode='1'),
+    # 3D (mem-on-logic): the same perimeter chip plus one HBM2E stacked channel per cluster (N^2 channels);
+    # the edge channels stay in the chip and idle (fairness audit in analyze.py)
+    'm4_3d': mesh_cfg(4, **MEM3D), 'm8_3d': mesh_cfg(8, **MEM3D), 'm16_3d': mesh_cfg(16, **MEM3D),
 }
-MESH = {'m4': 4, 'm8': 8, 'm16': 16, 'm8_voq1': 8}
+MESH = {'m4': 4, 'm8': 8, 'm16': 16, 'm8_voq1': 8, 'm4_3d': 4, 'm8_3d': 8, 'm16_3d': 16}
 
 
 def pt(org, n, t=0):
@@ -59,7 +63,28 @@ def pt(org, n, t=0):
     return p
 
 
+def pt3d(org, n, t=0):
+    """3D point: every cluster owns a stacked channel, so E = N^2 (A = local 1:1 on all clusters,
+    CA = all-to-all among all clusters, whole regions per (cluster, channel), staggered start)."""
+    e = n * n
+    p = F.pt(org, e=e, t=t)
+    p['name'] = f'{org}_N{n}_3d/t{t}'
+    p['mesh'], p['memory'], p['context'] = n, 'mem3d', CHAN_PER_KE * e
+    p['extra'] += '        self.memory = "mem3d"\n'
+    return p
+
+
 def stage_points(stage):
+    if stage == 'm8_3d_pilot':
+        return [('m8_3d', pt3d('A', 8, 0))]
+    if stage == 'm8_3d':
+        return [('m8_3d', pt3d(o, 8, t)) for o in ('A', 'CA') for t in (0, 1)]
+    if stage == 'm16_3d_pilot':
+        return [('m16_3d', pt3d('A', 16, 0))]
+    if stage == 'm16_3d':
+        return [('m16_3d', pt3d(o, 16, 0)) for o in ('A', 'CA')]
+    if stage == 'm4_3d':   # 4x4 in this harness (= exp8 local / a2a CA on the 4x4 chip)
+        return [('m4_3d', pt3d(o, 4, t)) for o in ('A', 'CA') for t in (0, 1)]
     if stage == 'm4':      # 4x4 anchor in the same harness (pairing = the Experiment 2 PAIRS table)
         return [('m4', pt(o, 4, t)) for o in ('A', 'C2', 'CA') for t in (0, 1)]
     if stage == 'pilot':
@@ -77,7 +102,7 @@ def stage_points(stage):
     raise ValueError(stage)
 
 
-STAGES = ('m4', 'pilot', 'm8', 'm16pilot', 'm16', 'm16a2a', 'voq')
+STAGES = ('m4', 'pilot', 'm8', 'm16pilot', 'm16', 'm16a2a', 'voq', 'm4_3d', 'm8_3d_pilot', 'm8_3d', 'm16_3d_pilot', 'm16_3d')
 
 
 def make_arch(cfg):
@@ -94,13 +119,18 @@ def make_arch(cfg):
 
 # ---------------------------------------------------------------- metrics
 def entry_owner(w):
-    a, tb = w['architecture'], w['token_bytes']
+    """(node, entry) -> requesting cluster; per-(node, cluster) bytes; per-node region counts. Nodes are
+    indices into the run's endpoint layout (edge HBM or stacked channels)."""
+    a, tb, base = w['architecture'], w['token_bytes'], w.get('gather_base', 0)
+    layout = w['hbm_node_layout']
+    starts = [nd['base'] for nd in layout]
+    sizes = [nd.get('size', a['hbm_node_addr_space']) for nd in layout]
     own, flows, regions = {}, defaultdict(int), defaultdict(lambda: defaultdict(int))
     for u in w['users']:
         for idx in u['address_indices']:
-            addr = idx * tb
-            node = (addr - a['hbm_start_base']) // a['hbm_node_addr_space']
-            local = addr - a['hbm_start_base'] - node * a['hbm_node_addr_space']
+            addr = base + idx * tb
+            node = next(i for i, (b, sz) in enumerate(zip(starts, sizes)) if b <= addr < b + sz)
+            local = addr - starts[node]
             own[(node, local // tb)] = u['cluster']
             flows[(node, u['cluster'])] += tb
             regions[node][local // 8192] += 1
@@ -111,9 +141,13 @@ def request_order(out, w, own):
     """Per channel: share of consecutive arrivals from a different cluster, share of regions whose
     entries arrive split by other requests (DRAMSys Transactions, first 32 B read of each entry)."""
     tb = w['token_bytes']
+    rec2node = {nd.get('recording', nd['id']): nd['id'] for nd in w['hbm_node_layout']}
     sw, sp = [], []
     for f in sorted((out/'hw-gather/run').glob('DRAMSysRecordable*_ch0.tdb')):
-        node = int(re.search(r'Recordable(\d+)_', f.name)[1])
+        recording = int(re.search(r'Recordable(\d+)_', f.name)[1])
+        if recording not in rec2node:     # the idle memory's recordings
+            continue
+        node = rec2node[recording]
         db = sqlite3.connect(f.resolve().as_uri() + '?mode=ro', uri=True)
         try:
             rows = db.execute("SELECT Address, TimeOfGeneration FROM Transactions WHERE Command='R' ORDER BY TimeOfGeneration, ID").fetchall()
@@ -137,7 +171,7 @@ def request_order(out, w, own):
 def endpoint_idle(out, rec, begin, end):
     fr = []
     for x in rec['endpoints']:
-        f = next((out/'hw-gather/run').glob(f"DRAMSysRecordable{x['node']}_*_ch0.tdb"))
+        f = next((out/'hw-gather/run').glob(f"DRAMSysRecordable{x.get('recording', x['node'])}_*_ch0.tdb"))
         db = sqlite3.connect(f.resolve().as_uri() + '?mode=ro', uri=True)
         try:
             d = [v[0] for v in db.execute('SELECT SUM(AverageBufferDepth) FROM BufferDepth WHERE Time > ? AND Time <= ? GROUP BY Time',
@@ -156,7 +190,8 @@ def metrics(cfg, p, out):
     act = [c for c in r['clusters'] if c['count']]
     begin, end = min(c['roi_begin_ns'] for c in act), max(c['roi_end_ns'] for c in act)
     own, flows, regions = entry_owner(w)
-    link = G.static_bound([(nd, c, b) for (nd, c), b in flows.items()], n)
+    memory = w.get('memory', 'hbm')
+    link = G.static_bound([(nd, c, b) for (nd, c), b in flows.items()], n, memory=memory)
     hbm_time = max(sum(max(8 * k, 24) for k in reg.values()) / 1.8 for reg in regions.values())
     total = sum(flows.values())
     switch, split = request_order(out, w, own)
@@ -165,7 +200,7 @@ def metrics(cfg, p, out):
         x.pop('lat_all', None)
     sd = out/'noc_stats'
     noc = F.noc_stats(out, begin, end) if sd.exists() and any(sd.iterdir()) else {}
-    rec.update(config=cfg, org=p['org'], mesh=n, channels=len(rec['endpoints']), clusters=n * n,
+    rec.update(config=cfg, org=p['org'], mesh=n, memory=memory, channels=len(rec['endpoints']), clusters=n * n,
                requesters=len(act), bound_link_gbps=link, bound_hbm_gbps=total / hbm_time,
                bound_gbps=min(link, total / hbm_time), endpoint_idle_frac=endpoint_idle(out, rec, begin, end),
                order_switch=switch, order_split=split, lat_p50=float(np.percentile(lat, 50)),
@@ -227,13 +262,14 @@ def collect():
                 seen.add((cfg, p['name']))
                 r = json.loads(f.read_text())
                 rows.append({k: (round(v, 4) if isinstance(v, float) else v) for k, v in {
-                    'config': cfg, 'point': r['point'], 'org': r['org'], 'mesh': r['mesh'], 'clusters': r['clusters'],
+                    'config': cfg, 'point': r['point'], 'org': r['org'], 'memory': r.get('memory', 'hbm'), 'mesh': r['mesh'], 'clusters': r['clusters'],
                     'channels': r['channels'], 'requesters': r['requesters'], 'trial': r['trial'],
                     'agg_gbps': r['agg_gbps'], 'per_channel_gbps': r['agg_gbps'] / r['channels'],
                     'local_prediction_gbps': 52.0 * r['channels'], 'share_of_prediction': r['agg_gbps'] / (52.0 * r['channels']),
                     'bound_gbps': r['bound_gbps'], 'bound_link_gbps': r['bound_link_gbps'], 'bound_hbm_gbps': r['bound_hbm_gbps'],
                     'eta_static': r['agg_gbps'] / r['bound_gbps'], 'req_rate_sum_gbps': r['req_rate_sum_gbps'],
                     'endpoint_idle_frac': r['endpoint_idle_frac'], 'order_switch': r['order_switch'], 'order_split': r['order_split'],
+                    'mesh_bytes_per_useful_byte': r.get('mesh_hops_per_byte'),
                     'act_per_entry': r['act_per_entry'], 'lat_mean_ns': r['lat_mean'], 'lat_p50_ns': r['lat_p50'],
                     'lat_p99_ns': r['lat_p99'], 'span_ns': r['span_ns'], 'sim_wall_s': r['sim_wall_s']}.items()})
     if not rows:
