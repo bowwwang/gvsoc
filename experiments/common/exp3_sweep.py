@@ -121,9 +121,9 @@ def metrics(p, out):
     active = [c for c in r['clusters'] if c['count']]
     begin, end = min(c['roi_begin_ns'] for c in active), max(c['roi_end_ns'] for c in active)
     span = end - begin
-    q = queue_depth(out, [x['node'] for x in rec['endpoints']], begin, end)
+    q = queue_depth(out, [x.get('recording', x['node']) for x in rec['endpoints']], begin, end)
     for x in rec['endpoints']:
-        x['queue_depth'] = q[x['node']]
+        x['queue_depth'] = q[x.get('recording', x['node'])]
     req = requester_metrics(out, active)
     ret = r['noc_return_edges']; reqe = r['noc_edges']
     tot = sum(e['bytes'] for e in ret)

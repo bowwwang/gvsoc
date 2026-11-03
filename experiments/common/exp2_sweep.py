@@ -125,16 +125,17 @@ def metrics(p, out):
     begin = min(c['roi_begin_ns'] for c in active)
     end = max(c['roi_end_ns'] for c in active)
     span = end - begin
+    layout = m['hbm_node_layout']
     nodes = {}
     for u in m['users']:
         for a in u['address_indices']:
-            addr = a * m['token_bytes']
-            n = (addr - arch['hbm_start_base']) // arch['hbm_node_addr_space']
-            local = addr - arch['hbm_start_base'] - n * arch['hbm_node_addr_space']
-            nodes.setdefault(n, []).append(local // 8192)
+            addr = m.get('gather_base', 0) + a * m['token_bytes']
+            n = next(i for i, nd in enumerate(layout) if nd['base'] <= addr < nd['base'] + nd.get('size', arch['hbm_node_addr_space']))
+            nodes.setdefault(n, []).append((addr - layout[n]['base']) // 8192)
     per = []
     for n, regs in sorted(nodes.items()):
-        db = sqlite3.connect(next((out/'hw-gather/run').glob(f'DRAMSysRecordable{n}_*_ch0.tdb')).resolve().as_uri()+'?mode=ro', uri=True)
+        rec_id = layout[n].get('recording', n)
+        db = sqlite3.connect(next((out/'hw-gather/run').glob(f'DRAMSysRecordable{rec_id}_*_ch0.tdb')).resolve().as_uri()+'?mode=ro', uri=True)
         try:
             ph = db.execute('''SELECT PhaseName, PhaseBegin, DataStrobeBegin, DataStrobeEnd, Rank, BankGroup, Bank
                                FROM Phases WHERE PhaseBegin >= ? AND PhaseEnd <= ?''', (begin*1000, end*1000+1000)).fetchall()
@@ -143,7 +144,7 @@ def metrics(p, out):
         rd = [x for x in ph if x[0] in ('RD', 'RDA')]
         act = sorted((x for x in ph if x[0] == 'ACT'), key=lambda x: x[1])
         ke, ue = len(regs), len(set(regs))
-        rec = {'node': n, 'label': m['hbm_node_layout'][n]['label'], 'K_e': ke, 'U32_e': ue, 'L32_e': ke/ue, 'act': len(act),
+        rec = {'node': n, 'recording': rec_id, 'label': layout[n]['label'], 'K_e': ke, 'U32_e': ue, 'L32_e': ke/ue, 'act': len(act),
                'act_per_entry': len(act)/ke, 'gbps': ke*m['token_bytes']/span,
                'bus_util_pct': sum(x[3]-x[2] for x in rd)/(span*1000*2)*100,
                'first_data_ns': (min(x[2] for x in rd)/1000-begin) if rd else None,
@@ -166,7 +167,7 @@ def metrics(p, out):
         per.append(rec)
     K = sum(x['K_e'] for x in per)
     E = p['E'] if p['exp'] != '2a' else 1
-    return {'point': p['name'], 'exp': p['exp'], 'l32_target': p['l32'], 'C': p['C'], 'E': E,
+    return {'point': p['name'], 'exp': p['exp'], 'memory': m.get('memory', 'hbm'), 'l32_target': p['l32'], 'C': p['C'], 'E': E,
             'granularity': p['gran'], 'assign': p['assign'], 'trial': p['trial'],
             'pair_index': 1 if 'pair_index' in p['extra'] else None,
             'issuers': len(active), 'K_total': K, 'span_ns': span, 'agg_gbps': K*m['token_bytes']/span,
