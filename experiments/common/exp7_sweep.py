@@ -52,8 +52,8 @@ CONFIGS = {
     'm4_3d': mesh_cfg(4, **MEM3D), 'm8_3d': mesh_cfg(8, **MEM3D),
     # 16 x 16: same DRAM timing, lighter DRAMSys recording (idle edge channels: no database; stacked
     # channels: 1500-clock statistics windows) - the full recording reached 11.5 GB RSS at 2.8 ms
-    'm16_3d': mesh_cfg(16, **dict(MEM3D, mem3d_type='"HBM2E-3600-w1500.json"'), hbm_type='"HBM2E-3600-norec.json"'),
-    'm4_3d_lr': mesh_cfg(4, **dict(MEM3D, mem3d_type='"HBM2E-3600-w1500.json"'), hbm_type='"HBM2E-3600-norec.json"'),
+    'm16_3d': mesh_cfg(16, **dict(MEM3D, mem3d_type='"HBM2E-3600-nowin.json"'), hbm_type='"HBM2E-3600-norec.json"'),
+    'm4_3d_lr': mesh_cfg(4, **dict(MEM3D, mem3d_type='"HBM2E-3600-nowin.json"'), hbm_type='"HBM2E-3600-norec.json"'),
 }
 MESH = {'m4': 4, 'm8': 8, 'm16': 16, 'm8_voq1': 8, 'm4_3d': 4, 'm8_3d': 8, 'm16_3d': 16, 'm4_3d_lr': 4}
 
@@ -175,6 +175,9 @@ def request_order(out, w, own):
 
 
 def endpoint_idle(out, rec, begin, end):
+    """Mean over the endpoints of the fraction of the window in which the channel is idle. With
+    windowed statistics (BufferDepth): windows whose summed buffer depth is below 2. Without them
+    (EnableWindowing off, large meshes): the window time not covered by any read data strobe."""
     fr = []
     for x in rec['endpoints']:
         f = next((out/'hw-gather/run').glob(f"DRAMSysRecordable{x.get('recording', x['node'])}_*_ch0.tdb"))
@@ -182,9 +185,25 @@ def endpoint_idle(out, rec, begin, end):
         try:
             d = [v[0] for v in db.execute('SELECT SUM(AverageBufferDepth) FROM BufferDepth WHERE Time > ? AND Time <= ? GROUP BY Time',
                                           (begin * 1e-9, end * 1e-9))]
+            if d:
+                fr.append(float(np.mean(np.array(d) < 2)))
+                continue
+            strobes = db.execute('''SELECT DataStrobeBegin, DataStrobeEnd FROM Phases WHERE PhaseName IN ('RD','RDA')
+                                    AND DataStrobeBegin >= ? AND DataStrobeEnd <= ? ORDER BY DataStrobeBegin''',
+                                 (begin * 1000, end * 1000 + 1000)).fetchall()
         finally:
             db.close()
-        fr.append(float(np.mean(np.array(d) < 2)) if d else float('nan'))
+        busy, cur_b, cur_e = 0, None, None
+        for b, e in strobes:
+            if cur_e is None or b > cur_e:
+                if cur_e is not None:
+                    busy += cur_e - cur_b
+                cur_b, cur_e = b, e
+            else:
+                cur_e = max(cur_e, e)
+        if cur_e is not None:
+            busy += cur_e - cur_b
+        fr.append(1 - busy / ((end - begin) * 1000))
     return float(np.mean(fr))
 
 
