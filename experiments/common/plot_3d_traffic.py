@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Side-by-side read-data return-network maps, 2D (edge HBM) vs 3D (stacked channels), from results.json
+of the exp8 runs. One shared colour scale (link GB/s). Usage: plot_3d_traffic.py <out.png> <label>=<run dir> ..."""
+import json
+import sys
+from pathlib import Path
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.colors import Normalize
+from matplotlib.patches import FancyArrowPatch
+
+SURF, TXT, TXT2 = '#fcfcfb', '#0b0b0b', '#52514e'
+
+
+def draw(ax, run, title, scale, nx=4, ny=4):
+    res = json.load(open(run/'results.json'))
+    m, r = res['workload'], res['results'][0]
+    layout, rt = m['hbm_node_layout'], r['runtime_ns']
+    norm, cmap = Normalize(0, scale), plt.get_cmap('YlOrRd')
+    for y in range(1, ny+1):
+        for x in range(1, nx+1):
+            if x < nx: ax.plot([x, x+1], [y, y], color='#e1e5e8', zorder=0)
+            if y < ny: ax.plot([x, x], [y, y+1], color='#e1e5e8', zorder=0)
+            cid = (y-1)*nx+x-1
+            ax.scatter(x, y, s=230, color='#fde9c9' if m['users'][cid]['count'] else '#e5edf3', edgecolor='#60788c', zorder=3)
+            ax.text(x, y, f'C{cid}', ha='center', va='center', fontsize=7, zorder=4, color=TXT)
+    for node in layout:
+        x, y = node['position']
+        if node.get('cluster') is not None:
+            ax.scatter(x+.3, y-.3, s=55, marker='s', color='#d9eee8', edgecolor='#16867c', zorder=3)
+        else:
+            ax.scatter(x, y, s=250, marker='s', color='#d9eee8', edgecolor='#16867c', zorder=3)
+            ax.text(x, y, node['label'], ha='center', va='center', fontsize=7, zorder=4, color=TXT)
+    hot = 0
+    for e in r['noc_return_edges']:
+        x, y = e['from']; dx, dy = e['to']
+        rate = e['bytes']/rt; hot = max(hot, rate)
+        ox, oy = (-(dy-y)*.065, (dx-x)*.065)
+        ax.add_patch(FancyArrowPatch((x+ox, y+oy), (dx+ox, dy+oy), arrowstyle='-|>', mutation_scale=9,
+                     linewidth=1+3*rate/scale, color=cmap(norm(rate)), shrinkA=11, shrinkB=11))
+    ax.set(xlim=(-.7, nx+1.7), ylim=(-.7, ny+1.7), aspect='equal', xticks=[], yticks=[])
+    ax.set_title(f"{title}\n{r['effective_gbps']:.0f} GB/s · hottest link {hot:.0f} GB/s", fontsize=9, color=TXT)
+    for s in ax.spines.values(): s.set_visible(False)
+    return norm, cmap
+
+
+def main():
+    out, items = Path(sys.argv[1]), [a.split('=', 1) for a in sys.argv[2:]]
+    scale = 64.0
+    cols = len(items)//2
+    fig, axes = plt.subplots(2, cols, figsize=(3.9*cols, 7.6), layout='constrained', facecolor=SURF)
+    for ax, (label, run) in zip(axes.flat, items):
+        ax.set_facecolor(SURF)
+        norm, cmap = draw(ax, Path(run), label, scale)
+    fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=axes.ravel().tolist(), shrink=.6, label='read-data return link load (GB/s; link capacity 64)')
+    fig.suptitle('Where the gather payload travels: read-data return network, 2D (top: HBM on the edges) vs 3D (bottom: one stacked channel per cluster, small green tags)',
+                 fontsize=10, color=TXT)
+    fig.savefig(out, dpi=150, facecolor=SURF)
+    print('wrote', out)
+
+
+if __name__ == '__main__':
+    main()
