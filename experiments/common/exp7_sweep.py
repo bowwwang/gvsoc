@@ -49,9 +49,13 @@ CONFIGS = {
     'm8_voq1': mesh_cfg(8, noc_router_mode='1'),
     # 3D (mem-on-logic): the same perimeter chip plus one HBM2E stacked channel per cluster (N^2 channels);
     # the edge channels stay in the chip and idle (fairness audit in analyze.py)
-    'm4_3d': mesh_cfg(4, **MEM3D), 'm8_3d': mesh_cfg(8, **MEM3D), 'm16_3d': mesh_cfg(16, **MEM3D),
+    'm4_3d': mesh_cfg(4, **MEM3D), 'm8_3d': mesh_cfg(8, **MEM3D),
+    # 16 x 16: same DRAM timing, lighter DRAMSys recording (idle edge channels: no database; stacked
+    # channels: 1500-clock statistics windows) - the full recording reached 11.5 GB RSS at 2.8 ms
+    'm16_3d': mesh_cfg(16, **dict(MEM3D, mem3d_type='"HBM2E-3600-w1500.json"'), hbm_type='"HBM2E-3600-norec.json"'),
+    'm4_3d_lr': mesh_cfg(4, **dict(MEM3D, mem3d_type='"HBM2E-3600-w1500.json"'), hbm_type='"HBM2E-3600-norec.json"'),
 }
-MESH = {'m4': 4, 'm8': 8, 'm16': 16, 'm8_voq1': 8, 'm4_3d': 4, 'm8_3d': 8, 'm16_3d': 16}
+MESH = {'m4': 4, 'm8': 8, 'm16': 16, 'm8_voq1': 8, 'm4_3d': 4, 'm8_3d': 8, 'm16_3d': 16, 'm4_3d_lr': 4}
 
 
 def pt(org, n, t=0):
@@ -83,6 +87,8 @@ def stage_points(stage):
         return [('m16_3d', pt3d('A', 16, 0))]
     if stage == 'm16_3d':
         return [('m16_3d', pt3d(o, 16, 0)) for o in ('A', 'CA')]
+    if stage == 'm4_3d_lr':   # recording-variant check: must reproduce the 4x4 local 832 GB/s
+        return [('m4_3d_lr', pt3d('A', 4, 0))]
     if stage == 'm4_3d':   # 4x4 in this harness (= exp8 local / a2a CA on the 4x4 chip)
         return [('m4_3d', pt3d(o, 4, t)) for o in ('A', 'CA') for t in (0, 1)]
     if stage == 'm4':      # 4x4 anchor in the same harness (pairing = the Experiment 2 PAIRS table)
@@ -102,7 +108,7 @@ def stage_points(stage):
     raise ValueError(stage)
 
 
-STAGES = ('m4', 'pilot', 'm8', 'm16pilot', 'm16', 'm16a2a', 'voq', 'm4_3d', 'm8_3d_pilot', 'm8_3d', 'm16_3d_pilot', 'm16_3d')
+STAGES = ('m4', 'pilot', 'm8', 'm16pilot', 'm16', 'm16a2a', 'voq', 'm4_3d', 'm8_3d_pilot', 'm8_3d', 'm16_3d_pilot', 'm16_3d', 'm4_3d_lr')
 
 
 def make_arch(cfg):
