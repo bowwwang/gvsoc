@@ -61,11 +61,11 @@ def variant_arch(route='xy', router_mode=0, voq_nets=0, fifo=2, ni=64, ooo=0):
     return name, path
 
 
-def point(name, org, memory, e, l32=4, trial=0, **kw):
+def point(name, org, memory, e, l32=4, trial=0, N=None, **kw):
     extra = f'        self.org = "{org}"\n        self.memory = "{memory}"\n'
     extra += ''.join(f'        self.{k} = {v!r}\n' for k, v in kw.items())
     return dict(name=name, exp='3', org=org, memory=memory, l32=l32, C=1, E=e, K=1024, trial=trial,
-                gran='region', assign=org, extra=extra)
+                gran='region', assign=org, extra=extra, ctx=N)   # ctx: per-point context size (N is a KERNEL field)
 
 
 def stage_points(stage):
@@ -81,7 +81,9 @@ def stage_points(stage):
                 pts.append(({}, point(f'local/A_E{e}_L4/t{t}', 'A', 'mem3d', e, trial=t)))
         for l in (1, 8):
             for t in range(2):
-                pts.append(({}, point(f'local/A_E16_L{l}/t{t}', 'A', 'mem3d', 16, l32=l, trial=t)))
+                # one global trace of 1024*E entries: L32 = 1 needs 16384 occupied regions, so a
+                # 1 Mi-entry context (256 MiB per window; 2D 2B used 262144 per endpoint)
+                pts.append(({}, point(f'local/A_E16_L{l}/t{t}', 'A', 'mem3d', 16, l32=l, trial=t, N=1048576 if l == 1 else None)))
         pts.append(({'ni': 256}, point('local/A_E16_L4_ni256/t0', 'A', 'mem3d', 16)))
     elif stage == 'remote':
         for route in ('xy', 'yx', 'xy_mirrored'):
@@ -165,7 +167,7 @@ def run_stage(stage, args):
             for stale in ('exp2.json', 'exp3.json'):
                 if (o/stale).exists():
                     (o/stale).unlink()
-            out = X.build(p, env, args.N)
+            out = X.build(p, env, p.get('ctx') or args.N)
             built.append((p, out))
             print(f'BUILT {vname} {p["name"]} ({i+1}/{len(todo)})', flush=True)
 
