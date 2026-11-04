@@ -297,12 +297,21 @@ def collect():
                     'mesh_bytes_per_useful_byte': r.get('mesh_hops_per_byte'),
                     'act_per_entry': r['act_per_entry'], 'lat_mean_ns': r['lat_mean'], 'lat_p50_ns': r['lat_p50'],
                     'lat_p99_ns': r['lat_p99'], 'span_ns': r['span_ns'], 'sim_wall_s': r['sim_wall_s']}.items()})
+    # Rows of points that have no local raw results (e.g. the 2D mesh points produced in the 2D clone)
+    # are kept from the existing CSV; a re-collected (config, point) replaces its old row.
+    kept = []
+    if (DEST/'results.csv').exists():
+        with (DEST/'results.csv').open(newline='') as fh:
+            kept = [r for r in csv.DictReader(fh) if (r['config'], r['point']) not in seen]
+    rows = kept + rows
     if not rows:
         return
     DEST.mkdir(parents=True, exist_ok=True)
+    fields = list(rows[-1])
+    fields += [k for r in rows for k in r if k not in fields]
     with (DEST/'results.csv').open('w', newline='') as fh:
-        wr = csv.DictWriter(fh, fieldnames=list(rows[0])); wr.writeheader(); wr.writerows(rows)
-    print(f'COLLECTED {len(rows)} runs -> {DEST}', flush=True)
+        wr = csv.DictWriter(fh, fieldnames=fields, restval=''); wr.writeheader(); wr.writerows(rows)
+    print(f'COLLECTED {len(rows)} runs ({len(kept)} kept from the previous CSV) -> {DEST}', flush=True)
 
 
 def main():
