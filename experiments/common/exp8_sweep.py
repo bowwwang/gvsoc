@@ -75,6 +75,12 @@ def stage_points(stage):
         for org in ('A', 'B', 'C2'):
             for t in range(2):
                 pts.append(({}, point(f'anchor/{org}_E16/t{t}', org, 'hbm', 16, trial=t)))
+        # 2D counterparts of the 3D routing / VOQ variants, run with the same (per-output RR) arbiter as
+        # every 3D point, so the 2D-vs-3D summary does not mix in numbers from the old 2D chain
+        pts.append(({'route': 'yx'}, point('anchor/B_E16_yx/t0', 'B', 'hbm', 16)))
+        pts.append(({'route': 'xy_mirrored'}, point('anchor/C2_E16_xy_mirrored/t0', 'C2', 'hbm', 16)))
+        pts.append(({'router_mode': 1}, point('anchor/B_E16_voq_shared/t0', 'B', 'hbm', 16)))
+        pts.append(({'router_mode': 2}, point('anchor/C2_E16_voq_large/t0', 'C2', 'hbm', 16)))
     elif stage == 'local':
         for e in (1, 2, 4, 8, 16):
             for t in range(2):
