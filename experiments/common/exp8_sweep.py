@@ -96,6 +96,8 @@ def stage_points(stage):
             for e in (4, 8, 16):
                 for t in range(2):
                     pts.append(({'route': route}, point(f'remote/B_E{e}_{route}/t{t}', 'B', 'mem3d', e, trial=t)))
+        for s in (1, 2, 3):   # random deranged pairings instead of the point reflection (user request 2026-11-04)
+            pts.append(({}, point(f'remote/B_E16_xy_rand{s}/t0', 'B', 'mem3d', 16, pair_seed=s)))
     elif stage == 'a2a':
         for org in ('C2', 'C1'):
             for e in (4, 8, 16):
