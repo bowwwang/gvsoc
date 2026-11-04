@@ -61,16 +61,18 @@ def draw(ax, run, title, scale, nx=4, ny=4):
 
 def main():
     out, items = Path(sys.argv[1]), [a.split('=', 1) for a in sys.argv[2:]]
-    scale = 64.0
+    title = ('Where the gather payload travels: read-data return network, 2D (top: HBM on the edges, injection links from the nodes)\n'
+             'vs 3D (bottom: one stacked channel per cluster, green tag; its face-to-face link into the owner tile carries every byte it serves)')
+    if items and items[0][0] == '--title':      # optional: --title=<text> as the first item
+        title = items.pop(0)[1].replace('\\n', '\n')
+    scale = 64.0                                 # fixed colour scale: one 512-bit link at 1 GHz (user rule 2026-11-04)
     cols = len(items)//2
     fig, axes = plt.subplots(2, cols, figsize=(3.9*cols, 8.2), layout='constrained', facecolor=SURF)
     for ax, (label, run) in zip(axes.flat, items):
         ax.set_facecolor(SURF)
         norm, cmap = draw(ax, Path(run), label, scale)
     fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=axes.ravel().tolist(), shrink=.6, label='read-data link load (GB/s; mesh link capacity 64)')
-    fig.suptitle('Where the gather payload travels: read-data return network, 2D (top: HBM on the edges, injection links from the nodes)\n'
-                 'vs 3D (bottom: one stacked channel per cluster, green tag; its face-to-face link into the owner tile carries every byte it serves)',
-                 fontsize=10, color=TXT)
+    fig.suptitle(title, fontsize=10, color=TXT)
     fig.savefig(out, dpi=150, facecolor=SURF)
     print('wrote', out)
 
