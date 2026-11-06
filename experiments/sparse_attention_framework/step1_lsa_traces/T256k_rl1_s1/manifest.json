@@ -1,0 +1,43 @@
+{
+ "world": {
+  "context": 262144,
+  "steps": 32,
+  "topics": 256,
+  "run_length": 1.0,
+  "spread": 0.65,
+  "spread_q": 0.65,
+  "dim": 64,
+  "seed": 1,
+  "persistence": 0.0
+ },
+ "lsa": {
+  "pool": 4,
+  "bucket": 8,
+  "cap": 16,
+  "block": 512,
+  "top_p": 1024,
+  "top_k": 4096,
+  "sink": 4,
+  "window": 512
+ },
+ "vendored_commit": "5ebea732d639576d2a7579b0de40e6252f9001f5",
+ "buckets": 32768,
+ "block_bucket_count": 64,
+ "same_topic_cosine": 0.6927287578582764,
+ "timing_s": {
+  "world": 0.12,
+  "build_buckets": 1.07,
+  "read": 0.06
+ },
+ "threads": 4,
+ "files": {
+  "centroids.npy": "ef0e834f5648cd7d3b01a4ebebbfba0abb386a5612b58190cebe26194a7262ad",
+  "members.npy": "3baca8e5ffa2d83e21ea9b4beb2b3e9eddc2a835cfeec69316e4d5222f7bbc2e",
+  "sizes.npy": "88fbc61dc26977172570e9e18c16acb945b3ec1726e042a51216a6db3c8eab2d",
+  "selected.npy": "e602c9c92a39301c159fb974e1d028beccc874a1d303f49d6d3662d8ffe0bd5f",
+  "lengths.npy": "1b91a41528bec1c3a8526bdb44a8822fd2592a800c45cb41284d7c47e26db34c",
+  "scores.npy": "0cfb89cdd94e0cd728924dd683aaa1f9441a81b0903635068d23e15d407facef",
+  "queries.npy": "8f0ab0f394b9af0e36fd6463d38eb563b074d71c032c722890ce04dad45d99b2",
+  "topics.npy": "465a26d4ad4fcd2667ab77bf0ac31d6e755aa1481f4197383238516f8eec21c8"
+ }
+}
