@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Sparse-attention framework driver (experiments/sparse_attention_framework).
+
+Step 2: imported LSA decode-step selection lists (scripts/sparse_attention_framework/lsa_trace.py) run through
+the existing gather kernel on the 4x4 chip = the attention stage in dataflow A (requester gathers), with the
+placement, row and interface switches of the agreed assumption set recorded in the manifest. Memory 'mem3d'
+= stacked channels (3D), 'hbm' = edge channels (2D counterpart, same chip, the other memory silent).
+
+Stages: step2 (first validation points) · collect. Reuses exp2_sweep (build/run), exp8_sweep (variant
+model builds, metrics with the layout-aware static bound).
+    python3 experiments/common/saf_sweep.py step2 --jobs 4 [--skip-hw] [--only NAME ...]
+"""
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import exp2_sweep as X      # noqa: E402
+import exp8_sweep as X8     # noqa: E402
+
+RAWS = X.IMPL / 'build/sparse_sweep/saf'
+DEST = X.EXP / 'sparse_attention_framework'
+TRACES = X.IMPL / 'build/traces/lsa'
+
+
+def point(name, memory, trace, placement='striped', rows='k', order='position', steps=32, requesters=16,
+          interface='list_at_requester', query_at='requester', trial=0, **kw):
+    tm = json.loads((TRACES / trace / 'manifest.json').read_text())
+    n = tm['world']['context'] + tm['world']['steps']
+    extra = ''.join(f'        self.{k} = {v!r}\n' for k, v in dict(
+        org='lsa', memory=memory, trace_dir=str(TRACES / trace), placement=placement, rows=rows, order=order,
+        steps=steps, requesters=requesters, interface=interface, query_at=query_at, **kw).items())
+    return dict(name=name, exp='lsa', org='lsa', memory=memory, l32=4, C=1, E=16, K=tm['lsa']['top_k'],
+                trial=trial, gran='region', assign='owner', extra=extra, ctx=n, trace=trace,
+                placement=placement, rows=rows, order=order, steps=steps, requesters=requesters)
+
+
+def stage_points(stage):
+    pts = []
+    if stage == 'step2':
+        for memory in ('mem3d', 'hbm'):
+            tag = '3d' if memory == 'mem3d' else '2d'
+            pts.append(({}, point(f'step2/{tag}_striped_rl64/t0', memory, 'T1024k_rl64_s1')))
+            pts.append(({}, point(f'step2/{tag}_striped_rl1/t0', memory, 'T1024k_rl1_s1')))
+        pts.append(({}, point('step2/3d_chunked_rl64/t0', 'mem3d', 'T1024k_rl64_s1', placement='chunked')))
+        pts.append(({}, point('step2/3d_striped_rl64_kv/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', steps=16)))
+    else:
+        raise ValueError(stage)
+    return pts
+
+
+def run_stage(stage, args):
+    env = dict(os.environ, SOFTHIER_DATA_NOC='floonoc_v2')
+    pts = stage_points(stage)
+    if args.only:
+        pts = [(v, p) for v, p in pts if any(s in p['name'] for s in args.only)]
+    groups = {}
+    for v, p in pts:
+        name, path = X8.variant_arch(**v)
+        groups.setdefault(name, (path, []))[1].append(p)
+    for vname, (arch, plist) in groups.items():
+        X.ARCH, X.RAW = arch, RAWS / vname
+        todo = [p for p in plist if not (X.RAW / 'lsa' / p['name'] / 'saf.json').exists()]
+        if not todo:
+            continue
+        marker = RAWS / '_installed.txt'
+        installed = marker.read_text().strip() if marker.exists() else None
+        if not (args.skip_hw and installed == vname):
+            hw = X.RAW / '_hw'; hw.mkdir(parents=True, exist_ok=True)
+            marker.write_text('building\n')
+            with (hw / 'hw.log').open('w') as log:
+                subprocess.run(['bash', str(X.STEP), 'hw'], env=dict(env, SSW_OUTPUT=str(hw), SSW_ARCH=str(arch), SSW_KERNEL='x'),
+                               check=True, stdout=log, stderr=subprocess.STDOUT)
+            marker.write_text(vname + '\n')
+            print(f'HW_BUILT {vname}', flush=True)
+        built = []
+        for i, p in enumerate(todo):
+            o = X.RAW / 'lsa' / p['name']
+            for stale in ('exp2.json', 'exp3.json', 'exp8.json'):
+                if (o / stale).exists():
+                    (o / stale).unlink()
+            out = X.build(p, env, p['ctx'])
+            built.append((p, out))
+            print(f'BUILT {vname} {p["name"]} ({i + 1}/{len(todo)})', flush=True)
+
+        def work(item):
+            p, out = item
+            X.run_and_report(out, env)
+            rec = X8.metrics(p, out)
+            rec.update({k: p[k] for k in ('trace', 'placement', 'rows', 'order', 'steps')})
+            rec['requester_clusters'] = p['requesters']
+            rec['variant_arch'] = vname
+            (out / 'saf.json').write_text(json.dumps(rec) + '\n')
+            print(f"DONE {vname} {p['name']} agg={rec['agg_gbps']:.1f}GB/s bound={rec['static_bound_gbps']:.0f} "
+                  f"mesh/useful={rec['mesh_bytes_per_useful_byte']:.2f} lat={rec['lat_mean']:.0f}ns q={rec['queue_depth_mean']:.1f}", flush=True)
+        with ThreadPoolExecutor(args.jobs) as pool:
+            for f in [pool.submit(work, it) for it in built]:
+                f.result()
+    print(f'STAGE_DONE {stage}', flush=True)
+
+
+def collect():
+    recs = [json.loads(f.read_text()) for f in sorted(RAWS.glob('*/lsa/*/*/*/saf.json'))]
+    if not recs:
+        print('nothing to collect'); return
+    rows = []
+    for r in recs:
+        rq, eps = r['requesters'], r['endpoints']
+        b = r['static_bound_gbps']
+        rows.append({k: (round(v, 4) if isinstance(v, float) else v) for k, v in {
+            'point': r['point'], 'variant_arch': r['variant_arch'], 'memory': r['memory'], 'trace': r['trace'],
+            'placement': r['placement'], 'rows': r['rows'], 'order': r['order'], 'steps': r['steps'],
+            'requester_clusters': r['requester_clusters'], 'K_total': r['K_total'],
+            'span_ns': r['span_ns'], 'agg_gbps': r['agg_gbps'], 'static_bound_gbps': b,
+            'eta_vs_static_bound': r['agg_gbps'] / b if b != float('inf') else None,
+            'per_endpoint_gbps_min': min(x['gbps'] for x in eps), 'per_endpoint_gbps_max': max(x['gbps'] for x in eps),
+            'act_per_entry': r['act_per_entry'], 'queue_depth_mean': r['queue_depth_mean'],
+            'lat_mean_ns': r['lat_mean'], 'lat_p95_ns_max': max(x['lat_p95'] for x in rq),
+            'hot_return_link_gbps': r['hot_return_link_gbps'], 'mesh_bytes_per_useful_byte': r['mesh_bytes_per_useful_byte'],
+            'requester_span_min_ns': min(x['dur_ns'] for x in rq), 'requester_span_max_ns': max(x['dur_ns'] for x in rq),
+            'sim_wall_s': r['sim_wall_s']}.items()})
+    out = DEST / 'step2_import'
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / 'results.csv').open('w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    print(f'COLLECTED {len(rows)} runs -> {out / "results.csv"}', flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('stage', choices=('step2', 'collect'))
+    ap.add_argument('--jobs', type=int, default=4)
+    ap.add_argument('--skip-hw', action='store_true')
+    ap.add_argument('--only', nargs='*')
+    a = ap.parse_args()
+    if a.stage != 'collect':
+        run_stage(a.stage, a)
+    collect()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

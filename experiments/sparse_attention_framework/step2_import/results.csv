@@ -1,0 +1,2 @@
+point,variant_arch,memory,trace,placement,rows,order,steps,requester_clusters,K_total,span_ns,agg_gbps,static_bound_gbps,eta_vs_static_bound,per_endpoint_gbps_min,per_endpoint_gbps_max,act_per_entry,queue_depth_mean,lat_mean_ns,lat_p95_ns_max,hot_return_link_gbps,mesh_bytes_per_useful_byte,requester_span_min_ns,requester_span_max_ns,sim_wall_s
+step2/3d_striped_rl64/t0,rxy_m0n0_f2_ni64_o0,mem3d,T1024k_rl64_s1,striped,k,position,32,16,147584,225866,167.274,409.2451,0.4087,3.2914,34.5828,0.7334,4.6925,3206.9797,28804.55,26.1592,2.6359,97556,225866,204.4329
