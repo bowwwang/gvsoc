@@ -85,7 +85,11 @@ def run_stage(stage, args):
             for stale in ('exp2.json', 'exp3.json', 'exp8.json'):
                 if (o / stale).exists():
                     (o / stale).unlink()
-            out = X.build(p, env, p['ctx'])
+            try:
+                out = X.build(p, env, p['ctx'])
+            except subprocess.CalledProcessError as e:
+                print(f'FAILED build {vname} {p["name"]}: {e} (see build.log)', flush=True)
+                continue
             built.append((p, out))
             print(f'BUILT {vname} {p["name"]} ({i + 1}/{len(todo)})', flush=True)
 

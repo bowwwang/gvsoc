@@ -42,3 +42,19 @@ Records here: `step1_lsa_traces/summary.csv` (one row per trace) and, per trace,
 Gates: the vendored upstream tests pass (26), bucket sizes are 8 on average and 16 at most, every step
 reads exactly 4,096 + 512 + 4 keys, the same seed reproduces the same files, 128 k tokens take 2 s and 1 M
 tokens well under a minute on one CPU.
+
+## Step 2 — traces in the harness, dataflow A (`step2_import/`)
+
+Experiment type `lsa` in `scripts/sparse_sweep/exp2.py` imports a step 1 trace: positions are placed by
+512-token cluster block over the channels of the layout (`placement`: striped, chunked, random), with one
+256 B key row per token or key + value rows side by side (`rows`), each query's list sorted by position or
+kept in LSA's best-first order (`order`); query t is gathered by requester compute cluster t mod
+`requesters`. The existing gather kernel then runs the attention stage in dataflow A, requester gathers,
+on the 4x4 chip with the stacked channels (`memory mem3d`, 3D) or the edge channels (`hbm`, 2D, same chip,
+the other memory silent). Driver: `experiments/common/saf_sweep.py step2`; records in
+`step2_import/results.csv`.
+
+First six runs (1 M-token trace, 32 queries over 16 requesters): all audits pass; 3D 167 to 211 GB/s and
+2D 148 to 185 GB/s against static bounds of 310 to 660, i.e. latency-bound, with the newest closed block's
+owner serving every query's 516 always-read rows (window and sinks) at two to three times the mean. Details
+and reading in the knowledge base note `DISCUSSION_2026-11-06_step2-trace-import.md`.
