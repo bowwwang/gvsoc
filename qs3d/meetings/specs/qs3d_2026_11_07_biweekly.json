@@ -1,0 +1,280 @@
+{
+  "template": "/scratch2/bowwang/knowledge-base/notes/general/assets/pulp-deck/pulp_template.pptx",
+  "output": "../qs3d_2026_11_07_biweekly.pptx",
+  "footer": "QuantSparse 3D - Bowen Wang, Chi Zhang",
+  "title": {
+    "text": "QuantSparse3D 2026-11-07 Bi-weekly",
+    "subtitle": "Integrated Systems Laboratory (ETH Zürich)",
+    "people": [
+      [
+        "Bowen Wang",
+        "bowwang@iis.ee.ethz.ch"
+      ],
+      [
+        "Chi Zhang",
+        "chizhang@iis.ee.ethz.ch"
+      ],
+      [],
+      [
+        "Luca Benini",
+        "lbenini@iis.ee.ethz.ch"
+      ]
+    ]
+  },
+  "agenda": {
+    "bullets": [
+      "**Progress Update**",
+      [
+        "Mem-on-logic 3D-DRAM in the SoftHier GVSoC model",
+        "Sparse-attention framework: steps 1 and 2"
+      ],
+      "**Timeline**",
+      "**Discussion**"
+    ],
+    "timeline": {
+      "start": "2025-02",
+      "end": "2027-02",
+      "month": 21,
+      "phases": [
+        {
+          "name": "Literature Review",
+          "from": "2025-02",
+          "to": "2025-04",
+          "color": "#d9d9d9"
+        },
+        {
+          "name": "WP1",
+          "from": "2025-04",
+          "to": "2026-06",
+          "color": "#c6e2ea",
+          "done_until": "2026-06",
+          "done_color": "#c6e2ea"
+        },
+        {
+          "name": "WP2",
+          "from": "2025-04",
+          "to": "2026-06",
+          "color": "#d7dcc0"
+        },
+        {
+          "name": "WP3",
+          "from": "2026-06",
+          "to": "2027-02",
+          "color": "#e8a6a6"
+        }
+      ]
+    }
+  },
+  "slides": [
+    {
+      "title": "Recap: mem-on-logic 3D-DRAM in the SoftHier model",
+      "left": [
+        {
+          "heading": "Model"
+        },
+        {
+          "bullets": [
+            "One HBM2E channel (DRAMSys) stacked on **every compute cluster**, face-to-face port of 64 B/cycle",
+            "Every access goes through the NoC to the owner cluster; the cluster's ingress arbiter splits TCDM / 3D window",
+            "Knobs `mem3d_enable`, `mem3d_type`, `mem3d_addr_base`, `mem3d_node_space`; edge HBM kept but **silent** in 3D runs"
+          ]
+        },
+        {
+          "heading": "Verified",
+          "color": "green"
+        },
+        {
+          "bullets": [
+            "Functional test passes on legacy and v2 NoC",
+            "Stacked channel = edge channel: {green|55 GB/s} streaming",
+            "Knobs absent: traces **bit-identical** to the 2D model"
+          ]
+        }
+      ],
+      "right": {
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/exp8_3d/traffic_2d_vs_3d.png",
+        "caption": "Read-data link load, 2D (top) vs 3D (bottom), one 0–64 GB/s scale"
+      },
+      "notes": "The 3D model is done and verified; the traffic maps show where the payload travels in each memory placement.",
+      "left_width": 3.7
+    },
+    {
+      "title": "Result: 4x4 sparse gather, 2D edge channels vs 3D stacked",
+      "bullets": [
+        "Local 1:1 identical (832 GB/s): 3D moves the whole payload onto the face-to-face links, mesh empty",
+        "Remote 1:1 is set by **link sharing**: 16 x 64 GB/s / (max pairs on one link) → {blue|338} (2D XY) vs {orange|503} (3D); 2D with YX routing also 504",
+        "All-to-all: 3D {orange|458–535} vs 2D {blue|396–422} GB/s, a 20–27 % gain from uniform per-tile injection"
+      ],
+      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/exp8_3d/summary_2d_vs_3d.png",
+      "notes": "Router arbitration bug found and fixed on the way (backup slide): all numbers are from the fixed model."
+    },
+    {
+      "title": "Result: scaling the all-to-all gather to 8x8",
+      "left": [
+        {
+          "heading": "Every cluster reads every channel"
+        },
+        {
+          "bullets": [
+            "4x4: 3D {orange|498} vs 2D {blue|360} GB/s, channel utilisation 54 % vs 39 %",
+            "8x8: both collapse to **25 %** utilisation, 15 GB/s per channel; 3D is 2x only because it has 2x the channels"
+          ]
+        },
+        {
+          "heading": "Insight"
+        },
+        {
+          "bullets": [
+            "Short-lived hot spots on individual NoC links depress the sustained throughput of every link and channel",
+            "Moving the DRAM onto the die does **not** fix link contention: the consumer of a channel's data must be the cluster under it → owner-computes dataflow"
+          ]
+        }
+      ],
+      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/exp7_mesh_scaling/a2a_scaling_2d_vs_3d.png"
+    },
+    {
+      "title": "Status: sparse-attention framework",
+      "left": [
+        {
+          "heading": "Two stages, one interface"
+        },
+        {
+          "bullets": [
+            "**Indexer stage**: which positions to read (plugin per algorithm; LSA first, DSA/NSA later); distributed scoring + exact merge as baseline",
+            "**Attention stage**: read the rows and compute; dataflow A (requester gathers) vs dataflow B (owner computes, partials merged)"
+          ]
+        },
+        {
+          "heading": "Reference workload"
+        },
+        {
+          "bullets": [
+            "Latent Sparse Attention (arXiv 2610.42147, Oct 2026): pools of 4, buckets of 8, blocks of 512, top-p 1024, top-k 4096, window 512",
+            "Decode step = centroid scan + gather of 4,612 rows per query"
+          ]
+        }
+      ],
+      "right": {
+        "items": [
+          {
+            "heading": "Plan",
+            "color": "green"
+          },
+          {
+            "bullets": [
+              "{green|1 Trace generator} — done",
+              "{green|2 Traces in the harness} — done",
+              "3 Skew / latency / reuse in the simulator",
+              "4 Attention arithmetic in the gather kernel",
+              "5 Attention stage, both dataflows, 4x4 → 8x8",
+              "6 Indexer stage, exact merge baseline",
+              "7 Composition and 32x32 projection"
+            ]
+          },
+          {
+            "heading": "Agreed assumptions"
+          },
+          {
+            "bullets": [
+              "One chip, whole context stacked; cache placed by 512-token block",
+              "Lists from the real selection code, never random",
+              "Roles per sequence: requester, owners; list on chip"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "title": "Status: step 1, LSA selection traces on a synthetic world",
+      "left": [
+        {
+          "heading": "Tool"
+        },
+        {
+          "bullets": [
+            "LSA's own selection code (vendored, 26 upstream tests pass) on invented keys: 256 topics, topic **run length** = skew knob, query persistence = reuse knob",
+            "1 M tokens: buckets in 5 s, 32 decode steps in 0.3 s; per step the selected positions and every centroid score are stored"
+          ]
+        },
+        {
+          "heading": "Findings"
+        },
+        {
+          "bullets": [
+            "Busiest of 16 owners holds {red|2–4x} the mean once topics cluster (5x worst step); 5–10x over 64 owners",
+            "Quota per owner loses 16–50 % of the true top-p → exact merge or threshold selection",
+            "Consecutive steps re-read up to **87 %** of the same rows while a topic persists"
+          ]
+        }
+      ],
+      "right": {
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step1_lsa_traces/T1024k_rl64_s1/trace_map.png",
+        "caption": "Records per block and step; per owner; one step zoomed"
+      }
+    },
+    {
+      "title": "Status: step 2, traces through the harness (dataflow A)",
+      "left": [
+        {
+          "heading": "Setup"
+        },
+        {
+          "bullets": [
+            "1 M-token document, 32 queries over 16 requester clusters (many users, one shared context)",
+            "Blocks striped over the 16 channels; all audits pass, edge channels silent in 3D"
+          ]
+        },
+        {
+          "heading": "Result"
+        },
+        {
+          "bullets": [
+            "3D {orange|167–211} vs 2D {blue|148–185} GB/s: **latency-bound**, 32–48 % of the static link bound",
+            "The 516 always-read rows (window + sinks) sit on the newest block's owner: **one channel serves 21 %** of all records, streams for the whole run while the others idle half the time",
+            "Row locality as predicted: 0.7 activates per record with topic runs (runs of 8+), 2.0 with independent topics"
+          ]
+        }
+      ],
+      "right": {
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step2_import/channel_timeline_vs_a2a.png",
+        "caption": "Per-channel read rate over the run: step 2 (top) vs the earlier all-to-all (bottom)"
+      },
+      "left_width": 3.7
+    },
+    {
+      "title": "Next step",
+      "bullets": [
+        "## Step 3 — measure in the simulator what step 1 measured offline",
+        [
+          "Per-owner load incl. the window, request latency by owner distance, reuse across steps",
+          "Window placement switch: cached at the requester, or newest blocks striped at token granularity",
+          "Single-requester latency run (one user), staggered list order, queries in flight"
+        ],
+        "## Step 4 — attention arithmetic on the gathered rows (RedMule, host reference)",
+        "## Step 5 — owner-computes kernel: mailbox protocol, no global barriers, 4x4 then 8x8, 2D border-owner counterpart",
+        "## Waiting outside the plan",
+        [
+          "Backdoor DRAM preload before any 16x16 run",
+          "Stacked channel speed and port-width sweep"
+        ]
+      ]
+    },
+    {
+      "title": "Backup: router arbitration fix (RTL alignment)",
+      "left": [
+        {
+          "bullets": [
+            "The v2 router kept **one round-robin pointer shared by all outputs**; a contended output degraded to fixed priority whenever another output was busy (53 / 9 / 1 GB/s split instead of 21 each)",
+            "RTL `floo_router` has one arbiter per output port → model fixed the same way",
+            "Uncontended points cycle-identical; contended ones moved: 2D remote 279 → 338, 3D remote 264 → 503 GB/s"
+          ]
+        }
+      ],
+      "right": {
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/exp8_3d/route_c0_schematic.png",
+        "caption": "Two flows through router (1,1): disjoint input/output pairs never contend"
+      },
+      "left_width": 3.7
+    }
+  ]
+}
