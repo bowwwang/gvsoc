@@ -43,36 +43,46 @@ Gates: the vendored upstream tests pass (26), bucket sizes are 8 on average and 
 reads exactly 4,096 + 512 + 4 keys, the same seed reproduces the same files, 128 k tokens take 2 s and 1 M
 tokens well under a minute on one CPU.
 
+## Round 1 scope: top-k rows only (agreed 2026-11-07)
+
+LSA's served list per decode step is the top-k expansion (4,096 rows) plus a sliding window (512) and sinks
+(4). The sink and window rows are a dense read that every query performs on the same rows; in a real system
+they are served by a different mechanism than the sparse gather, and mixed into it they produced a hot spot
+that was a benchmark artifact. **Round 1 (steps 2 and 3 below) benchmarks the top-k selection only**; the
+window and sinks return in a later iteration. The round-0 records (window included) are kept under
+`results/round0_with_window.csv`, `step3_measure/round0_with_window/` and `step2_import/round0_with_window/`.
+
 ## Step 2 — traces in the harness, dataflow A (`step2_import/`)
 
 Experiment type `lsa` in `scripts/sparse_sweep/exp2.py` imports a step 1 trace: positions are placed by
 512-token cluster block over the channels of the layout (`placement`: striped, chunked, random), with one
 256 B key row per token or key + value rows side by side (`rows`), each query's list sorted by position or
 kept in LSA's best-first order (`order`); query t is gathered by requester compute cluster t mod
-`requesters`. The existing gather kernel then runs the attention stage in dataflow A, requester gathers,
-on the 4x4 chip with the stacked channels (`memory mem3d`, 3D) or the edge channels (`hbm`, 2D, same chip,
-the other memory silent). Driver: `experiments/common/saf_sweep.py step2`; records in
+`requesters`; `window` = none (round 1 default) | owner | striped selects whether and where the sink + window
+rows are gathered. The existing gather kernel then runs the attention stage in dataflow A, requester
+gathers, on the 4x4 chip with the stacked channels (`memory mem3d`, 3D) or the edge channels (`hbm`, 2D, same
+chip, the other memory silent). Driver: `experiments/common/saf_sweep.py step2`; records in
 `results/results.csv` (one CSV for the whole series).
 
-First six runs (1 M-token trace, 32 queries over 16 requesters): all audits pass; 3D 167 to 211 GB/s and
-2D 148 to 185 GB/s against static bounds of 310 to 660, i.e. latency-bound, with the newest closed block's
-owner serving every query's 516 always-read rows (window and sinks) at two to three times the mean. Details
-and reading in the knowledge base note `DISCUSSION_2026-11-06_step2-trace-import.md`.
+Round-1 results (32 queries over 16 requesters, 4,096 rows each): with independent key topics the gather runs
+at all-to-all speed (3D 456 GB/s = 49 % of the channel peak vs 54 % for the earlier all-to-all; 2D 380); with
+clustered keys and independent query topics 416 (2D 348); with near-duplicate topic queries 246 / 228 over
+two seeds (2D 199), because 32 near-identical sorted lists sweep the owners in lockstep and one channel
+serves 11–15 % of the rows. Chunked placement 203; K+V rows 187 (one-topic queries). Details and reading in
+the knowledge base note `DISCUSSION_2026-11-07_round1-topk-only.md`.
 
 ## Step 3 — what step 1 predicted, measured in the simulator (`step3_measure/`)
 
-Two switches in the `lsa` experiment: `window` (owner | cached at the requester | newest two blocks
-token-striped over the channels) and `order` (position | score | window_first | staggered start per
-requester); a latency tool (`latency_by_owner.py`: request latency per owner channel and per
-requester-to-owner distance from the iDMA trace); single-requester and four-queries-per-requester runs.
-Driver: `experiments/common/saf_sweep.py step3`; summary chart `experiments/common/plot_saf_step3.py`.
+Switches in the `lsa` experiment: `window` (see above) and `order` (position | score | window_first |
+staggered start per requester); a latency tool (`latency_by_owner.py`: request latency per owner channel and
+per requester-to-owner distance from the iDMA trace); single-requester, four-queries-per-requester and
+second-seed runs. Driver: `experiments/common/saf_sweep.py step3`; summary chart
+`experiments/common/plot_saf_step3.py`; timelines `plot_channel_timeline.py`.
 
-Findings (eight runs, same trace as step 2): taking the window off its owner is worth +47 % in 3D (167 →
-246–251 GB/s) and +35 % in 2D, cached or token-striped alike; what is left on the busiest channel (11 %,
-1.7× the mean) is selection skew — the three most-selected blocks of the trace all stripe onto channel 15.
-List order only moves the queueing around (+5–10 %). An uncontended request costs 0.45 µs plus ≈ 15 ns per
-hop and one requester alone drives 98 % of its own link, so all latency above that in the 16-requester runs
-is queueing at owners that the position-sorted, near-duplicate lists hit in lockstep. Decisions for steps 4
-and 5 (open blocks token-striped, sorted lists with staggered start, two traces per stage, hashed
-placement switch for the owner-computes kernel) in the knowledge base note
-`DISCUSSION_2026-11-07_step3-measurements.md`.
+Round-1 findings: an uncontended request costs 0.45 µs plus about 15 ns per hop and one requester alone drives
+98 % of its own 64 GB/s link; the requester's DMA keeps 110–150 rows in flight, so its rate is in-flight over
+latency (63 GB/s at 0.45 µs, 28 at 0.9, 15 at 2.5), and all latency above 0.45 µs is queueing at owners whose
+instantaneous load is unbalanced. Staggered start is worth +11 %; queries per requester change nothing in
+dataflow A. The run with the window at its owner (167 GB/s, 21 % of the rows on one channel) is kept as the
+round-0 reference. Decisions for steps 4 and 5 (both query models in every stage, two seeds for hot-owner
+numbers, the dataflow-B bound = busiest owner's rows at 52 GB/s) in the same knowledge base note.

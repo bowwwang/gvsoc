@@ -30,7 +30,10 @@ TRACES = X.IMPL / 'build/traces/lsa'
 
 
 def point(name, memory, trace, placement='striped', rows='k', order='position', steps=32, requesters=16,
-          interface='list_at_requester', query_at='requester', trial=0, **kw):
+          interface='list_at_requester', query_at='requester', trial=0, window='none', **kw):
+    # window='none' (round 1, agreed 2026-11-07): the sink + window rows are outside the benchmark, every query
+    # gathers its top-k rows only; 'owner' / 'striped' keep the round-0 behaviour for reference runs.
+    kw['window'] = window
     tm = json.loads((TRACES / trace / 'manifest.json').read_text())
     n = tm['world']['context'] + tm['world']['steps']
     extra = ''.join(f'        self.{k} = {v!r}\n' for k, v in dict(
@@ -48,18 +51,17 @@ def stage_points(stage):
         for memory in ('mem3d', 'hbm'):
             tag = '3d' if memory == 'mem3d' else '2d'
             pts.append(({}, point(f'step2/{tag}_striped_rl64/t0', memory, 'T1024k_rl64_s1')))
+            pts.append(({}, point(f'step2/{tag}_striped_rl64_qiid/t0', memory, 'T1024k_rl64_qrl1_s1')))
             pts.append(({}, point(f'step2/{tag}_striped_rl1/t0', memory, 'T1024k_rl1_s1')))
         pts.append(({}, point('step2/3d_chunked_rl64/t0', 'mem3d', 'T1024k_rl64_s1', placement='chunked')))
         pts.append(({}, point('step2/3d_striped_rl64_kv/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', steps=16)))
     elif stage == 'step3':
         base = dict(memory='mem3d', trace='T1024k_rl64_s1')
-        pts.append(({}, point('step3/3d_window_cached/t0', **base, window='cached')))
-        pts.append(({}, point('step3/3d_window_striped/t0', **base, window='striped')))
         pts.append(({}, point('step3/3d_order_staggered/t0', **base, order='staggered')))
-        pts.append(({}, point('step3/3d_order_window_first/t0', **base, order='window_first')))
         pts.append(({}, point('step3/3d_single_requester/t0', **base, requesters=1, steps=1)))
         pts.append(({}, point('step3/3d_four_per_requester/t0', memory='mem3d', trace='T1024k_rl64_s64_s1', steps=64)))
-        pts.append(({}, point('step3/2d_window_cached/t0', memory='hbm', trace='T1024k_rl64_s1', window='cached')))
+        pts.append(({}, point('step3/3d_striped_rl64_seed2/t0', memory='mem3d', trace='T1024k_rl64_s2')))
+        pts.append(({}, point('step3/3d_window_owner/t0', **base, window='owner')))      # reference: round-0 behaviour
         pts.append(({}, point('step3/2d_single_requester/t0', memory='hbm', trace='T1024k_rl64_s1', requesters=1, steps=1)))
     else:
         raise ValueError(stage)

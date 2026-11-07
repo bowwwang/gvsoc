@@ -14,15 +14,18 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1] / 'sparse_attention_framework'
 SURF, TXT, TXT2, BLUE, ORANGE, GREY = '#fcfcfb', '#0b0b0b', '#52514e', '#2a78d6', '#eb6834', '#b9b7b2'
 # (label, results.csv point, latency json stem)
-VARIANTS = [
-    ('3D\nbaseline', 'step2/3d_striped_rl64/t0', '3d_striped_rl64'),
-    ('3D window\ncached', 'step3/3d_window_cached/t0', '3d_window_cached'),
-    ('3D newest\nstriped', 'step3/3d_window_striped/t0', '3d_window_striped'),
+VARIANTS = [   # round 1: top-k rows only (sink + window outside the benchmark), except the 'window at owner' reference
+    ('3D baseline\n(topic queries)', 'step2/3d_striped_rl64/t0', '3d_striped_rl64'),
+    ('3D seed 2', 'step3/3d_striped_rl64_seed2/t0', '3d_striped_rl64_seed2'),
+    ('3D iid query\ntopics', 'step2/3d_striped_rl64_qiid/t0', '3d_striped_rl64_qiid'),
+    ('3D iid key\ntopics', 'step2/3d_striped_rl1/t0', '3d_striped_rl1'),
+    ('3D chunked', 'step2/3d_chunked_rl64/t0', '3d_chunked_rl64'),
     ('3D\nstaggered', 'step3/3d_order_staggered/t0', '3d_order_staggered'),
-    ('3D window\nfirst', 'step3/3d_order_window_first/t0', '3d_order_window_first'),
     ('3D 4 q /\nrequester', 'step3/3d_four_per_requester/t0', '3d_four_per_requester'),
+    ('3D window\nat owner (ref.)', 'step3/3d_window_owner/t0', '3d_window_owner'),
     ('2D\nbaseline', 'step2/2d_striped_rl64/t0', '2d_striped_rl64'),
-    ('2D window\ncached', 'step3/2d_window_cached/t0', '2d_window_cached'),
+    ('2D iid query\ntopics', 'step2/2d_striped_rl64_qiid/t0', '2d_striped_rl64_qiid'),
+    ('2D iid key\ntopics', 'step2/2d_striped_rl1/t0', '2d_striped_rl1'),
 ]
 
 rows = {r['point']: r for r in csv.DictReader((ROOT / 'results/results.csv').open())}
@@ -36,7 +39,7 @@ labels = [v[0] for v in present]
 x = np.arange(len(present))
 col = [BLUE if v[0].startswith('2D') else ORANGE for v in present]
 
-fig, ax = plt.subplots(1, 3, figsize=(18, 5), layout='constrained', facecolor=SURF)
+fig, ax = plt.subplots(1, 3, figsize=(20, 5.8), layout='constrained', facecolor=SURF)
 agg = [float(rows[v[1]]['agg_gbps']) for v in present]
 bound = [float(rows[v[1]]['static_bound_gbps']) for v in present]
 ax[0].bar(x, agg, color=col, width=0.6)
@@ -66,9 +69,9 @@ for i, (a, b) in enumerate(zip(hm, om)):
         ax[2].text(i + 0.18, b + 0.1, f'{b:.1f}', ha='center', fontsize=8, color=TXT2)
 ax[2].set(title='Mean request latency (µs)', ylim=(0, np.nanmax(hm) * 1.3)); ax[2].legend(frameon=False, ncol=2, loc='upper center')
 for a in ax:
-    a.set_xticks(x); a.set_xticklabels(labels, fontsize=8.5)
+    a.set_xticks(x); a.set_xticklabels([l.replace('\n', ' ') for l in labels], fontsize=8, rotation=28, ha='right')
     a.set_facecolor(SURF); a.grid(axis='y', color='#e7e6e2'); a.set_axisbelow(True)
     for s in ('top', 'right'): a.spines[s].set_visible(False)
-fig.suptitle('Step 3: window handling, list order and queries in flight (4x4, 1 M-token trace, topic runs 64; baseline = window at its owner, lists sorted by position, 2 queries per requester)', fontsize=11, color=TXT)
+fig.suptitle('Round 1 (top-k rows only): 4x4, 1 M-token traces, 32 queries over 16 requesters, lists sorted by position; busiest owner = channel with the most requests', fontsize=11, color=TXT)
 out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step3_measure/step3_summary.png')
 fig.savefig(out, dpi=140, facecolor=SURF); print('wrote', out)

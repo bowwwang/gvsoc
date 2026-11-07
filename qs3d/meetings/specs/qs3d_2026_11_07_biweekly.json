@@ -25,7 +25,7 @@
     "bullets": [
       "**Progress Update**",
       [
-        "Sparse-attention framework on SoftHier: assumptions, step 1 (selection traces), step 2 (traces in the harness), step 3 (window, order, latency, reuse)"
+        "Sparse-attention framework on SoftHier: assumptions, step 1 (selection traces), steps 2–3 (traces in the harness, latency); round 1 = top-k rows only"
       ],
       "**Timeline**",
       "**Discussion**"
@@ -91,7 +91,8 @@
         },
         {
           "bullets": [
-            "Latent Sparse Attention (arXiv 2610.42147, Oct 2026): pools of 4, buckets of 8, blocks of 512, top-p 1024, top-k 4096, window 512 → 4,612 rows per decode step"
+            "Latent Sparse Attention (arXiv 2610.42147, Oct 2026): pools of 4, buckets of 8, blocks of 512, top-p 1024, top-k 4096, sink 4, window 512",
+            "**Round 1 scope**: the top-k selection only (4,096 rows per query); sink + window rows return in a later iteration"
           ]
         }
       ],
@@ -104,8 +105,8 @@
           {
             "bullets": [
               "{green|1 Trace generator} — done",
-              "{green|2 Traces in the harness} — done",
-              "3 Skew / latency / reuse in the simulator",
+              "{green|2 Traces in the harness} — done, redone top-k only",
+              "{green|3 Skew / latency / reuse in the simulator} — done, redone top-k only",
               "4 Attention arithmetic in the gather kernel",
               "5 Attention stage, both dataflows, 4x4 → 8x8",
               "6 Indexer stage, exact-merge baseline, then threshold / quota / in-network",
@@ -166,15 +167,15 @@
       "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step1_lsa_traces/T1024k_rl64_s1/stats.png"
     },
     {
-      "title": "Status: step 2, traces through the harness (dataflow A)",
+      "title": "Status: steps 2–3, traces through the harness, top-k only",
       "left": [
         {
           "heading": "Setup"
         },
         {
           "bullets": [
-            "1 M-token document, 32 queries over 16 requester clusters (many users, one shared context)",
-            "Blocks striped over the 16 channels; all audits pass, edge channels silent in 3D"
+            "1 M-token document, 32 queries of 4,096 rows over 16 requester clusters; blocks striped over the 16 channels; all audits pass",
+            "Query models: **topic queries** (each query carries its token's topic → near-duplicate lists) and **iid query topics**; keys with topic runs of 64 or iid"
           ]
         },
         {
@@ -182,125 +183,86 @@
         },
         {
           "bullets": [
-            "3D {orange|167–211} vs 2D {blue|148–185} GB/s: **latency-bound**, 32–48 % of the static link bound",
-            "The 516 always-read rows (window + sinks) sit on the newest block's owner: **one channel serves 21 %** of all records, streams for the whole run while the others idle half the time",
-            "Row locality as predicted: 0.7 activates per record with topic runs (runs of 8+), 2.0 with independent topics"
+            "iid keys: {green|456 GB/s} = 49 % of the channel peak, **all-to-all speed** (54 %); 2D 380",
+            "clustered keys, iid queries: {green|416} (2D 348); near-duplicate topic queries: {red|246 / 228} over two seeds (2D 199)",
+            "Round 0 had the sink + window rows in every list: 167 GB/s, one channel with 21 % of the rows — an artifact of the shared-sequence construction"
           ]
         }
       ],
       "right": {
         "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step2_import/channel_timeline_vs_a2a.png",
-        "caption": "Per-channel read rate over the run: step 2 (top) vs the earlier all-to-all (bottom)"
+        "caption": "Per-channel read rate (2 µs bins, 0–52 GB/s): topic queries, iid keys, the earlier all-to-all"
       },
       "left_width": 4.6
     },
     {
-      "title": "Result: why dataflow A sits far below the earlier all-to-all",
+      "title": "Result: what sets the speed of dataflow A",
       "left": [
         {
-          "heading": "Earlier all-to-all, uniform pattern"
+          "heading": "Query similarity first, key clustering second"
         },
         {
           "bullets": [
-            "Every channel serves exactly 1,024 entries, staggered start: all 16 channels busy for the whole 7 µs → {green|494 GB/s}, 54 % of peak"
+            "Same clustered keys: 32 queries with their own topics 416, 32 near-duplicate queries 246 → the **convoy** of identical sorted lists costs 1.7x",
+            "Key clustering alone costs 9 % (416 vs 456): one query's selection is skewed 2.5x, 32 different queries average it out, 32 identical ones do not (11–15 % of all rows on one channel)"
           ]
         },
         {
-          "heading": "Imported LSA trace"
+          "heading": "Latency model"
         },
         {
           "bullets": [
-            "Channel M15 holds the newest block = every query's **516 always-read rows**: 21 % of all records, streams at 52 GB/s for the entire 226 µs",
-            "Other channels: 7.8 k records each, busy in **half** of the 2 µs bins; requesters finish between 98 and 226 µs",
-            "Arithmetic: M15 needs ≥ 150 µs → the imbalance alone caps the run at ≈ 250 GB/s; measured {red|167}",
-            "Not DRAM locality (0.7 activates/record, better than before), not the links (≤ 30 GB/s of 64)"
+            "Alone: {green|0.45 µs} per request, +15 ns per hop, 63 GB/s = 98 % of the requester's link",
+            "The requester's DMA keeps 110–150 rows in flight → rate = in-flight / latency: 28 GB/s at 0.9 µs, 15 at 2.5; the extra latency is **queueing** at owners hit in lockstep",
+            "Staggered start +11 %; placement (chunked 203) and queries per requester change nothing"
           ]
         }
       ],
       "right": {
-        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step2_import/channel_timeline_vs_a2a.png",
-        "caption": "Per-channel read rate, 2 µs bins, fixed 0–52 GB/s scale; requester busy times at the right"
-      },
-      "left_width": 4.3
-    },
-    {
-      "title": "Result: step 3, the window and the list order (dataflow A)",
-      "left": [
-        {
-          "heading": "Window handling"
-        },
-        {
-          "bullets": [
-            "Cached at the requester, or the newest two blocks striped at **token** granularity: {green|167 → 246 / 251 GB/s} (+47 %), 2D {blue|148 → 199}",
-            "What stays on the busiest channel (11 %, 1.7x the mean) is **selection skew**: the three most-selected blocks of the trace all stripe onto channel 15"
-          ]
-        },
-        {
-          "heading": "List order"
-        },
-        {
-          "bullets": [
-            "Staggered start +10 %, window rows first +5 %: order moves the **queueing**, not the work; the hot owner's service time sets the run",
-            "Window first: all 16 requesters hit the hot owner together → {red|9.5 µs} there, 1.3 µs elsewhere"
-          ]
-        }
-      ],
-      "right": {
-        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_window.png",
-        "caption": "Per-channel read rate (2 µs bins, 0–52 GB/s): baseline, window cached, newest blocks token-striped"
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_queries.png",
+        "caption": "Topic queries, seed 1 and 2 (one channel streams, the others idle in turns) vs iid query topics (every channel busy)"
       },
       "left_width": 4.6
     },
     {
-      "title": "Result: step 3, latency anatomy and reuse",
+      "title": "Result: where the round-0 hot spot came from",
       "left": [
         {
-          "heading": "Latency"
-        },
-        {
           "bullets": [
-            "One requester alone: {green|0.45 µs} per request, +15 ns per hop, {green|62.8 GB/s} = 98 % of its own link (2D identical)",
-            "16 requesters: 2.1–2.8 µs to ordinary owners, 5–10 µs to the hot one → all **queueing**; nothing saturated on average (busiest channel 27 of 52, hottest link 22 of 64 GB/s)",
-            "Cause: position-sorted, near-duplicate lists sweep the address space in lockstep (**convoy**): a few owners saturated at any moment, the rest idle"
-          ]
-        },
-        {
-          "heading": "Reuse"
-        },
-        {
-          "bullets": [
-            "Consecutive queries re-read **0.87** of the top-k rows (0.94 in the 64-step trace); 96 % of every query's rows were read before by someone",
-            "Partly an artifact: 32 steps span three topics → every later stage also runs an independent-query-topic trace"
+            "Busiest channel in round 0: 21 % of all rows = 11 % **window + sinks** (the 32 queries are the next 32 tokens of one sequence → one shared window on one owner) + 10 % **selection skew** (the dominant topic's three hottest blocks stripe onto the same channel: a seed coincidence)",
+            "Per-query skew of the top-k part is **real** (2.5x with topic runs, 1.3x iid, step 1); its persistence over 32 queries comes from the near-duplicate query model, and iid query topics bring the aggregate to 1.04x",
+            "Hence round 1: top-k rows only, both query models in every stage, two seeds for any number about hot owners; window and sinks return with the adaptive-serving study (requester-local open block)"
           ]
         }
       ],
       "right": {
-        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/latency_3d_striped_rl64.png",
-        "caption": "Baseline: latency per owner (left) and vs requester-to-owner distance (right)"
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_window_ref.png",
+        "caption": "Top-k only (round 1) vs with the window at its owner (round 0) vs staggered start"
       },
-      "left_width": 5.0
+      "left_width": 5.2
     },
     {
-      "title": "Result: step 3 summary and decisions for steps 4 and 5",
+      "title": "Result: round 1 summary and decisions for steps 4 and 5",
       "bullets": [
-        "**Decisions**: open blocks token-striped in both dataflows; lists sorted by position with staggered start; two traces per stage (token-topic and independent query topics); hashed bucket placement as a switch for the owner-computes kernel",
-        "**Limit of dataflow B** = the busiest owner: run time ≥ its rows / 52 GB/s (1.7x the balanced time here; 5–10x predicted at 8x8)"
+        "**Decisions**: top-k only until the adaptive-serving step; lists sorted by position, staggered start; both query models and two seeds per stage; placement striped",
+        "**Case for dataflow B**: run time = busiest owner's rows at 52 GB/s → 71 µs vs 136 for A with topic queries, 40 vs 81 with iid queries (~2x), before arithmetic and merge are charged and before 8x8"
       ],
       "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/step3_summary.png"
     },
     {
       "title": "Next step",
       "bullets": [
-        "## Step 4 — attention arithmetic on the gathered rows (RedMule, host reference), both traces",
+        "## Step 4 — attention arithmetic on the gathered rows (RedMule, host reference), both query models; rerun K+V and chunked with iid queries",
         "## Step 5 — owner-computes kernel: query to the owners, local attention, partial results back",
         [
           "Mailbox protocol without global barriers; latency model 0.45 µs + 15 ns/hop per message, paid once per (query, owner)",
-          "Placement switch striped / chunked / hashed buckets; open blocks token-striped; 4x4 then 8x8; 2D border-owner counterpart",
+          "Placement switch striped / chunked / hashed buckets; 4x4 then 8x8; 2D border-owner counterpart",
           "Queries in flight per owner — the knob that does not exist in dataflow A"
         ],
         "## Step 6 — indexer stage, exact-merge baseline",
         "## Waiting outside the plan",
         [
+          "Sink + window rows: requester-local open block (adaptive serving)",
           "Backdoor DRAM preload before any 16x16 run",
           "Stacked channel speed and port-width sweep"
         ]
@@ -312,18 +274,19 @@
       "caption": "Every step reads a thin sprinkle from everywhere; every run is exactly one pool of 4; owners balanced except the window owner"
     },
     {
-      "title": "Backup: step 2 runs, 4x4, 1 M-token trace, 32 queries",
+      "title": "Backup: round 1 runs (4x4, 32 queries of 4,096 rows)",
       "columns": [
         [
           {
-            "heading": "3D, stacked channels"
+            "heading": "3D, stacked channels (GB/s)"
           },
           {
             "bullets": [
-              "striped, topic runs 64: **167 GB/s**, bound 409, hottest channel 21 % of entries",
-              "striped, independent topics: **195**, bound 534",
-              "chunked, runs 64: **211**, bound 660",
-              "striped, K+V rows, 1 query per requester: **126**, bound 333"
+              "striped, iid keys: **456**; clustered keys, iid queries: **416**",
+              "topic queries, seed 1 / 2: **246 / 228**; staggered start **273**",
+              "chunked **203**; K+V rows, 16 one-topic queries **187**; 4 queries per requester **228**",
+              "window at its owner (round-0 reference): **167**",
+              "single requester: 63 GB/s, 0.45 µs"
             ]
           }
         ],
@@ -333,8 +296,7 @@
           },
           {
             "bullets": [
-              "striped, runs 64: **148 GB/s**, bound 310",
-              "striped, independent topics: **185**, bound 393"
+              "iid keys **380**; clustered keys, iid queries **348**; topic queries **199**; single requester 63"
             ]
           },
           {
@@ -342,28 +304,22 @@
           },
           {
             "bullets": [
-              "Every DRAM read matches the expected address set",
-              "Edge channels silent in 3D runs, stacked channels silent in 2D runs",
-              "Preload stores each row once (rows re-read across steps)"
+              "Every DRAM read matches the expected address set; edge channels silent in 3D, stacked silent in 2D",
+              "Round-0 records kept: results/round0_with_window.csv and the round0_with_window/ figure folders"
             ]
           }
         ]
       ]
     },
     {
-      "title": "Backup: step 3, list order",
-      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_order.png",
-      "caption": "Sorted by position, staggered start per requester, window rows first"
-    },
-    {
-      "title": "Backup: step 3, one requester vs 16, two vs four queries",
+      "title": "Backup: one requester vs 16, two vs four queries each",
       "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_requesters.png",
       "caption": "A single requester drives its own link at 63 GB/s; 16 requesters queue at the owners"
     },
     {
-      "title": "Backup: step 3, latency per owner and per distance",
+      "title": "Backup: latency per owner and distance, topic queries",
       "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/latency_3d_striped_rl64.png",
-      "caption": "Requests to M15 wait 2.9 to 8.7 µs depending on the requester's distance; requests to every other owner 2.1–2.3 µs; alone, a request costs 0.45 µs"
+      "caption": "Requests to the busiest owner wait 2–3x longer and the wait grows with the requester's distance to it; to every other owner about 2.2 µs; alone, a request costs 0.45 µs"
     }
   ]
 }
