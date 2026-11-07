@@ -25,7 +25,7 @@
     "bullets": [
       "**Progress Update**",
       [
-        "Sparse-attention framework on SoftHier: assumptions, step 1 (selection traces), step 2 (traces in the harness)"
+        "Sparse-attention framework on SoftHier: assumptions, step 1 (selection traces), step 2 (traces in the harness), step 3 (window, order, latency, reuse)"
       ],
       "**Timeline**",
       "**Discussion**"
@@ -224,16 +224,81 @@
       "left_width": 4.3
     },
     {
+      "title": "Result: step 3, the window and the list order (dataflow A)",
+      "left": [
+        {
+          "heading": "Window handling"
+        },
+        {
+          "bullets": [
+            "Cached at the requester, or the newest two blocks striped at **token** granularity: {green|167 → 246 / 251 GB/s} (+47 %), 2D {blue|148 → 199}",
+            "What stays on the busiest channel (11 %, 1.7x the mean) is **selection skew**: the three most-selected blocks of the trace all stripe onto channel 15"
+          ]
+        },
+        {
+          "heading": "List order"
+        },
+        {
+          "bullets": [
+            "Staggered start +10 %, window rows first +5 %: order moves the **queueing**, not the work; the hot owner's service time sets the run",
+            "Window first: all 16 requesters hit the hot owner together → {red|9.5 µs} there, 1.3 µs elsewhere"
+          ]
+        }
+      ],
+      "right": {
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_window.png",
+        "caption": "Per-channel read rate (2 µs bins, 0–52 GB/s): baseline, window cached, newest blocks token-striped"
+      },
+      "left_width": 4.6
+    },
+    {
+      "title": "Result: step 3, latency anatomy and reuse",
+      "left": [
+        {
+          "heading": "Latency"
+        },
+        {
+          "bullets": [
+            "One requester alone: {green|0.45 µs} per request, +15 ns per hop, {green|62.8 GB/s} = 98 % of its own link (2D identical)",
+            "16 requesters: 2.1–2.8 µs to ordinary owners, 5–10 µs to the hot one → all **queueing**; nothing saturated on average (busiest channel 27 of 52, hottest link 22 of 64 GB/s)",
+            "Cause: position-sorted, near-duplicate lists sweep the address space in lockstep (**convoy**): a few owners saturated at any moment, the rest idle"
+          ]
+        },
+        {
+          "heading": "Reuse"
+        },
+        {
+          "bullets": [
+            "Consecutive queries re-read **0.87** of the top-k rows (0.94 in the 64-step trace); 96 % of every query's rows were read before by someone",
+            "Partly an artifact: 32 steps span three topics → every later stage also runs an independent-query-topic trace"
+          ]
+        }
+      ],
+      "right": {
+        "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/latency_3d_striped_rl64.png",
+        "caption": "Baseline: latency per owner (left) and vs requester-to-owner distance (right)"
+      },
+      "left_width": 5.0
+    },
+    {
+      "title": "Result: step 3 summary and decisions for steps 4 and 5",
+      "bullets": [
+        "**Decisions**: open blocks token-striped in both dataflows; lists sorted by position with staggered start; two traces per stage (token-topic and independent query topics); hashed bucket placement as a switch for the owner-computes kernel",
+        "**Limit of dataflow B** = the busiest owner: run time ≥ its rows / 52 GB/s (1.7x the balanced time here; 5–10x predicted at 8x8)"
+      ],
+      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/step3_summary.png"
+    },
+    {
       "title": "Next step",
       "bullets": [
-        "## Step 3 — measure in the simulator what step 1 measured offline",
+        "## Step 4 — attention arithmetic on the gathered rows (RedMule, host reference), both traces",
+        "## Step 5 — owner-computes kernel: query to the owners, local attention, partial results back",
         [
-          "Per-owner load incl. the window, request latency by owner distance, reuse across steps",
-          "Window placement switch: cached at the requester, or newest blocks striped at token granularity",
-          "Single-requester latency run (one user), staggered list order, queries in flight"
+          "Mailbox protocol without global barriers; latency model 0.45 µs + 15 ns/hop per message, paid once per (query, owner)",
+          "Placement switch striped / chunked / hashed buckets; open blocks token-striped; 4x4 then 8x8; 2D border-owner counterpart",
+          "Queries in flight per owner — the knob that does not exist in dataflow A"
         ],
-        "## Step 4 — attention arithmetic on the gathered rows (RedMule, host reference)",
-        "## Step 5 — owner-computes kernel: mailbox protocol, no global barriers, 4x4 then 8x8, 2D border-owner counterpart",
+        "## Step 6 — indexer stage, exact-merge baseline",
         "## Waiting outside the plan",
         [
           "Backdoor DRAM preload before any 16x16 run",
@@ -284,6 +349,21 @@
           }
         ]
       ]
+    },
+    {
+      "title": "Backup: step 3, list order",
+      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_order.png",
+      "caption": "Sorted by position, staggered start per requester, window rows first"
+    },
+    {
+      "title": "Backup: step 3, one requester vs 16, two vs four queries",
+      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_requesters.png",
+      "caption": "A single requester drives its own link at 63 GB/s; 16 requesters queue at the owners"
+    },
+    {
+      "title": "Backup: step 3, latency per owner and per distance",
+      "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/latency_3d_striped_rl64.png",
+      "caption": "Requests to M15 wait 2.9 to 8.7 µs depending on the requester's distance; requests to every other owner 2.1–2.3 µs; alone, a request costs 0.45 µs"
     }
   ]
 }

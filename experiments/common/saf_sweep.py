@@ -38,7 +38,8 @@ def point(name, memory, trace, placement='striped', rows='k', order='position', 
         steps=steps, requesters=requesters, interface=interface, query_at=query_at, **kw).items())
     return dict(name=name, exp='lsa', org='lsa', memory=memory, l32=4, C=1, E=16, K=tm['lsa']['top_k'],
                 trial=trial, gran='region', assign='owner', extra=extra, ctx=n, trace=trace,
-                placement=placement, rows=rows, order=order, steps=steps, requesters=requesters)
+                placement=placement, rows=rows, order=order, steps=steps, requesters=requesters,
+                window=kw.get('window', 'owner'))
 
 
 def stage_points(stage):
@@ -50,6 +51,16 @@ def stage_points(stage):
             pts.append(({}, point(f'step2/{tag}_striped_rl1/t0', memory, 'T1024k_rl1_s1')))
         pts.append(({}, point('step2/3d_chunked_rl64/t0', 'mem3d', 'T1024k_rl64_s1', placement='chunked')))
         pts.append(({}, point('step2/3d_striped_rl64_kv/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', steps=16)))
+    elif stage == 'step3':
+        base = dict(memory='mem3d', trace='T1024k_rl64_s1')
+        pts.append(({}, point('step3/3d_window_cached/t0', **base, window='cached')))
+        pts.append(({}, point('step3/3d_window_striped/t0', **base, window='striped')))
+        pts.append(({}, point('step3/3d_order_staggered/t0', **base, order='staggered')))
+        pts.append(({}, point('step3/3d_order_window_first/t0', **base, order='window_first')))
+        pts.append(({}, point('step3/3d_single_requester/t0', **base, requesters=1, steps=1)))
+        pts.append(({}, point('step3/3d_four_per_requester/t0', memory='mem3d', trace='T1024k_rl64_s64_s1', steps=64)))
+        pts.append(({}, point('step3/2d_window_cached/t0', memory='hbm', trace='T1024k_rl64_s1', window='cached')))
+        pts.append(({}, point('step3/2d_single_requester/t0', memory='hbm', trace='T1024k_rl64_s1', requesters=1, steps=1)))
     else:
         raise ValueError(stage)
     return pts
@@ -98,6 +109,7 @@ def run_stage(stage, args):
             X.run_and_report(out, env)
             rec = X8.metrics(p, out)
             rec.update({k: p[k] for k in ('trace', 'placement', 'rows', 'order', 'steps')})
+            rec['window'] = p.get('window', 'owner')
             rec['requester_clusters'] = p['requesters']
             rec['variant_arch'] = vname
             (out / 'saf.json').write_text(json.dumps(rec) + '\n')
@@ -110,7 +122,12 @@ def run_stage(stage, args):
 
 
 def collect():
-    recs = [json.loads(f.read_text()) for f in sorted(RAWS.glob('*/lsa/*/*/*/saf.json'))]
+    recs = []
+    for f in sorted(RAWS.glob('*/lsa/*/*/*/saf.json')):
+        r = json.loads(f.read_text())
+        wl = json.loads((f.parent / 'results.json').read_text())['workload']['exp2']   # what the run really used
+        r['window'], r['order'] = wl.get('window', 'owner'), wl.get('order', r['order'])
+        recs.append(r)
     if not recs:
         print('nothing to collect'); return
     rows = []
@@ -119,7 +136,7 @@ def collect():
         b = r['static_bound_gbps']
         rows.append({k: (round(v, 4) if isinstance(v, float) else v) for k, v in {
             'point': r['point'], 'variant_arch': r['variant_arch'], 'memory': r['memory'], 'trace': r['trace'],
-            'placement': r['placement'], 'rows': r['rows'], 'order': r['order'], 'steps': r['steps'],
+            'placement': r['placement'], 'rows': r['rows'], 'order': r['order'], 'window': r.get('window', 'owner'), 'steps': r['steps'],
             'requester_clusters': r['requester_clusters'], 'K_total': r['K_total'],
             'span_ns': r['span_ns'], 'agg_gbps': r['agg_gbps'], 'static_bound_gbps': b,
             'eta_vs_static_bound': r['agg_gbps'] / b if b != float('inf') else None,
@@ -129,7 +146,7 @@ def collect():
             'hot_return_link_gbps': r['hot_return_link_gbps'], 'mesh_bytes_per_useful_byte': r['mesh_bytes_per_useful_byte'],
             'requester_span_min_ns': min(x['dur_ns'] for x in rq), 'requester_span_max_ns': max(x['dur_ns'] for x in rq),
             'sim_wall_s': r['sim_wall_s']}.items()})
-    out = DEST / 'step2_import'
+    out = DEST / 'results'
     out.mkdir(parents=True, exist_ok=True)
     with (out / 'results.csv').open('w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
@@ -138,7 +155,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
