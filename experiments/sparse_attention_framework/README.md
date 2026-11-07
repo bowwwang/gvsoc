@@ -86,3 +86,25 @@ instantaneous load is unbalanced. Staggered start is worth +11 %; queries per re
 dataflow A. The run with the window at its owner (167 GB/s, 21 % of the rows on one channel) is kept as the
 round-0 reference. Decisions for steps 4 and 5 (both query models in every stage, two seeds for hot-owner
 numbers, the dataflow-B bound = busiest owner's rows at 52 GB/s) in the same knowledge base note.
+
+## Step 4 — the attention arithmetic charged to the gather (`step4_compute/`)
+
+The gather kernel gained the attention stage of dataflow A (`compute` = none | scores | full, `heads` = 8
+query heads per KV head, d = 128, fp16): per 128-row batch the transpose engine turns K into K^T, RedMule
+computes S = Q.K^T, Spatz core 0 runs the online softmax (row max, exp, row sum, rescale), RedMule accumulates
+O += P.V; a 3-slot destination ring (`ndesc`) keeps two descriptors in flight while the third slot is
+computed. In `kv` mode a batch is [64 K rows | 64 V rows]. The generator preloads Q and computes an fp32
+reference per query; `analyze.py` gates on running max, normaliser and output sums per head (2 %). Driver:
+`experiments/common/saf_sweep.py step4`; summary chart `plot_saf_step4.py`. Bring-up found and fixed four
+simulator defects (Spatz port width, fp16 subnormals, an iDMA stall at 256 rows in flight, uninitialised
+RedMule/transpose model buffers), all recorded in the knowledge base gvsoc skill note.
+
+Round-1 findings: the attention arithmetic costs 2,708 cycles per 128-row batch (RedMule 1,468 on 32-row tiles
+for 8 real rows, Spatz 1,030, transpose 211), i.e. 12 GB/s per requester and 194 GB/s for the chip. With
+independent query topics the run is compute-bound (185 GB/s, 96 % of the window in compute, the 91 us gather
+fully hidden) and 3D equals 2D within 1 %; with near-duplicate topic queries 114 GB/s (gather 179 us plus 64 %
+of the compute, the 2-slot ring under 1 % slower). Scores-only is 5 % cheaper than full. Every point passes the
+reference check (output sums within 0.9 %). Reading and the
+consequence for step 5 (dataflow B cannot beat a compute-bound A; the compute kernel is the lever) in the
+knowledge base note `DISCUSSION_2026-11-07_step4-results.md`.
+

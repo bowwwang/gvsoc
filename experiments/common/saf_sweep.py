@@ -30,10 +30,15 @@ TRACES = X.IMPL / 'build/traces/lsa'
 
 
 def point(name, memory, trace, placement='striped', rows='k', order='position', steps=32, requesters=16,
-          interface='list_at_requester', query_at='requester', trial=0, window='none', **kw):
+          interface='list_at_requester', query_at='requester', trial=0, window='none', compute='none', heads=8,
+          ndesc=None, **kw):
     # window='none' (round 1, agreed 2026-11-07): the sink + window rows are outside the benchmark, every query
     # gathers its top-k rows only; 'owner' / 'striped' keep the round-0 behaviour for reference runs.
-    kw['window'] = window
+    # compute (step 4): 'none' = gather only; 'scores' = Q.K^T + log-sum-exp on K rows; 'full' = attention on
+    # K+V rows (rows='kv'); heads = query heads per KV head; ndesc = ring slots (default 3 with compute, else 2).
+    kw.update(window=window, compute=compute, heads=heads)
+    if ndesc is not None:
+        kw['ndesc'] = ndesc
     tm = json.loads((TRACES / trace / 'manifest.json').read_text())
     n = tm['world']['context'] + tm['world']['steps']
     extra = ''.join(f'        self.{k} = {v!r}\n' for k, v in dict(
@@ -42,7 +47,7 @@ def point(name, memory, trace, placement='striped', rows='k', order='position', 
     return dict(name=name, exp='lsa', org='lsa', memory=memory, l32=4, C=1, E=16, K=tm['lsa']['top_k'],
                 trial=trial, gran='region', assign='owner', extra=extra, ctx=n, trace=trace,
                 placement=placement, rows=rows, order=order, steps=steps, requesters=requesters,
-                window=kw.get('window', 'owner'))
+                window=window, compute=compute, heads=heads, ndesc=ndesc)
 
 
 def stage_points(stage):
@@ -63,6 +68,34 @@ def stage_points(stage):
         pts.append(({}, point('step3/3d_striped_rl64_seed2/t0', memory='mem3d', trace='T1024k_rl64_s2')))
         pts.append(({}, point('step3/3d_window_owner/t0', **base, window='owner')))      # reference: round-0 behaviour
         pts.append(({}, point('step3/2d_single_requester/t0', memory='hbm', trace='T1024k_rl64_s1', requesters=1, steps=1)))
+    elif stage == 'step4':
+        # bring-up: one requester, one query, full attention on K+V rows, 3-slot ring
+        pts.append(({}, point('step4/bringup_3d_single_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full',
+                              requesters=1, steps=1, ndesc=3)))
+        # regression: gather only after the vector-unit fix in the model (round 1: 63.3 GB/s, 0.45 us)
+        pts.append(({}, point('step4/3d_single_none/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='none', requesters=1, steps=1)))
+        # the measurement set: both query models, 3D and 2D, full attention on K+V rows; scores-only on K rows
+        for memory in ('mem3d', 'hbm'):
+            tag = '3d' if memory == 'mem3d' else '2d'
+            for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
+                pts.append(({}, point(f'step4/{tag}_{qtag}_full/t0', memory, trace, rows='kv', compute='full', steps=16)))
+                pts.append(({}, point(f'step4/{tag}_{qtag}_scores/t0', memory, trace, rows='k', compute='scores')))
+        # ring depth: 2 slots (compute stalls the issue) vs the 3-slot default, 3D topic queries
+        pts.append(({}, point('step4/3d_topic_full_ndesc2/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=16, ndesc=2)))
+        # diagnostics of the multi-requester hang (2026-11-07): two requesters, full attention
+        pts.append(({}, point('step4/diag_3d_two_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=2, steps=2, ndesc=3)))
+        pts.append(({}, point('step4/diag_3d_four_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=4, steps=4, ndesc=3)))
+        pts.append(({}, point('step4/diag_3d_eight_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=8, steps=8, ndesc=3)))
+        # two queries per requester on K+V rows (TCDM budget 2 x 8,192-row lists) with iid queries
+        pts.append(({}, point('step4/3d_qiid_full_q2/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32)))
+        # diagnostic of the cluster-10 attention failure (2026-11-07): 16 requesters, one query each, scores only
+        pts.append(({}, point('step4/diag_qchk_3d_scores/t0', 'mem3d', 'T1024k_rl64_s1', rows='k', compute='scores', steps=16)))
+        # gather-only twins of the full-attention points (K+V rows, same queries) for the hidden-compute metric;
+        # the 3D topic twin is round 1's step2/3d_striped_rl64_kv
+        pts.append(({}, point('step4/3d_qiid_kv_none/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='none', steps=16)))
+        pts.append(({}, point('step4/2d_topic_kv_none/t0', 'hbm', 'T1024k_rl64_s1', rows='kv', compute='none', steps=16)))
+        pts.append(({}, point('step4/2d_qiid_kv_none/t0', 'hbm', 'T1024k_rl64_qrl1_s1', rows='kv', compute='none', steps=16)))
+        pts.append(({}, point('step4/3d_qiid_kv_none_q2/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='none', steps=32)))
     else:
         raise ValueError(stage)
     return pts
@@ -113,6 +146,11 @@ def run_stage(stage, args):
             rec.update({k: p[k] for k in ('trace', 'placement', 'rows', 'order', 'steps')})
             rec['window'] = p.get('window', 'owner')
             rec['requester_clusters'] = p['requesters']
+            rec.update({k: p.get(k) for k in ('compute', 'heads', 'ndesc')})
+            res = json.loads((out / 'results.json').read_text())['results'][0]
+            att = res.get('attention')
+            rec['attention'] = {k: att[k] for k in ('pass', 'queries', 'max_dev', 'cycles', 'compute_share_of_window',
+                                                      'cycles_per_batch')} if att else None
             rec['variant_arch'] = vname
             (out / 'saf.json').write_text(json.dumps(rec) + '\n')
             print(f"DONE {vname} {p['name']} agg={rec['agg_gbps']:.1f}GB/s bound={rec['static_bound_gbps']:.0f} "
@@ -139,6 +177,11 @@ def collect():
         rows.append({k: (round(v, 4) if isinstance(v, float) else v) for k, v in {
             'point': r['point'], 'variant_arch': r['variant_arch'], 'memory': r['memory'], 'trace': r['trace'],
             'placement': r['placement'], 'rows': r['rows'], 'order': r['order'], 'window': r.get('window', 'owner'), 'steps': r['steps'],
+            'compute': r.get('compute') or 'none', 'ndesc': r.get('ndesc') or (3 if (r.get('compute') or 'none') != 'none' else 2),
+            'attn_pass': (r.get('attention') or {}).get('pass'),
+            'compute_share': (r.get('attention') or {}).get('compute_share_of_window'),
+            'cyc_per_batch_compute': ((r.get('attention') or {}).get('cycles_per_batch') or {}).get('cyc_compute'),
+            'attn_max_do_rel': ((r.get('attention') or {}).get('max_dev') or {}).get('o_rel'),
             'requester_clusters': r['requester_clusters'], 'K_total': r['K_total'],
             'span_ns': r['span_ns'], 'agg_gbps': r['agg_gbps'], 'static_bound_gbps': b,
             'eta_vs_static_bound': r['agg_gbps'] / b if b != float('inf') else None,
@@ -157,7 +200,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
