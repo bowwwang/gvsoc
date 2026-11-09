@@ -108,3 +108,21 @@ reference check (output sums within 0.9 %). Reading and the
 consequence for step 5 (dataflow B cannot beat a compute-bound A; the compute kernel is the lever) in the
 knowledge base note `DISCUSSION_2026-11-07_step4-results.md`.
 
+## Step 4b — feeding the array: the P0 kernel (`step4b_kernel/`)
+
+Why step 4 came out compute-bound: the traces are decode traces (one token per step, 8 query heads per KV head,
+fp16 rows), 4 MAC/B against a cluster ridge of 8 MAC/B, so a perfectly fed cluster is gather-bound by 2x; the
+step 4 kernel spent 5x the link time because the 32 x 32 RedMule output tile had 8 useful rows and the softmax
+ran on one core. The light RedMule model charges n x 2 cycles per 32 x 32 tile regardless of the columns used,
+so a single 8-head query runs the array at 25 % in either orientation (knowledge base
+`DISCUSSION_2026-11-09_step4b-kernel-plan.md`). Kernel `sw/SparseSweep/include/ssw_attention_v2.h` (`attn` = v2):
+S^T = K . Q^T with the keys as rows (no K transpose), the online softmax column-wise on the four Spatz cores,
+O += P . V with V as gathered (no V transpose); driver stage `step4b`; chart `plot_saf_step4b.py`.
+
+Findings: 1,974 cycles per 128-row batch (RedMule 1,429, softmax 545, transpose 0) vs 2,708, i.e. 1.37x, with the
+same reference agreement; independent query topics reach 249 GB/s (v1 185), 94 % of the new compute bound, 3D
+equal to 2D within 1 %, while the gather alone delivers 368; topic convoys gain 7-13 % (gather-bound by the hot
+owner); scores-only 277 GB/s. Dataflow A stays compute-bound at this GQA ratio until the RedMule part shrinks:
+the next experiment is P1 (a taller array, `redmule_ce_height` = 64, with P.V in the O^T = V^T . P^T form).
+Details in the knowledge base note `DISCUSSION_2026-11-09_step4b-results.md`.
+

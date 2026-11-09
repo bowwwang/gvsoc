@@ -96,6 +96,16 @@ def stage_points(stage):
         pts.append(({}, point('step4/2d_topic_kv_none/t0', 'hbm', 'T1024k_rl64_s1', rows='kv', compute='none', steps=16)))
         pts.append(({}, point('step4/2d_qiid_kv_none/t0', 'hbm', 'T1024k_rl64_qrl1_s1', rows='kv', compute='none', steps=16)))
         pts.append(({}, point('step4/3d_qiid_kv_none_q2/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='none', steps=32)))
+    elif stage == 'step4b':
+        # P0 kernel (2026-11-09): S^T = K . Q^T and O^T += V^T . P^T with the keys / d as RedMule rows, softmax on
+        # the four Spatz cores. Same points as step 4 (full on K+V rows, 16 queries; scores on K rows, 32 queries).
+        pts.append(({}, point('step4b/bringup_3d_single_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full',
+                              requesters=1, steps=1, attn='v2')))
+        for memory in ('mem3d', 'hbm'):
+            tag = '3d' if memory == 'mem3d' else '2d'
+            for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
+                pts.append(({}, point(f'step4b/{tag}_{qtag}_full/t0', memory, trace, rows='kv', compute='full', steps=16, attn='v2')))
+                pts.append(({}, point(f'step4b/{tag}_{qtag}_scores/t0', memory, trace, rows='k', compute='scores', attn='v2')))
     else:
         raise ValueError(stage)
     return pts
@@ -147,6 +157,7 @@ def run_stage(stage, args):
             rec['window'] = p.get('window', 'owner')
             rec['requester_clusters'] = p['requesters']
             rec.update({k: p.get(k) for k in ('compute', 'heads', 'ndesc')})
+            rec['attn'] = p.get('attn', 'v1')
             res = json.loads((out / 'results.json').read_text())['results'][0]
             att = res.get('attention')
             rec['attention'] = {k: att[k] for k in ('pass', 'queries', 'max_dev', 'cycles', 'compute_share_of_window',
@@ -178,6 +189,7 @@ def collect():
             'point': r['point'], 'variant_arch': r['variant_arch'], 'memory': r['memory'], 'trace': r['trace'],
             'placement': r['placement'], 'rows': r['rows'], 'order': r['order'], 'window': r.get('window', 'owner'), 'steps': r['steps'],
             'compute': r.get('compute') or 'none', 'ndesc': r.get('ndesc') or (3 if (r.get('compute') or 'none') != 'none' else 2),
+            'attn': r.get('attn') or 'v1',
             'attn_pass': (r.get('attention') or {}).get('pass'),
             'compute_share': (r.get('attention') or {}).get('compute_share_of_window'),
             'cyc_per_batch_compute': ((r.get('attention') or {}).get('cycles_per_batch') or {}).get('cyc_compute'),
@@ -200,7 +212,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
