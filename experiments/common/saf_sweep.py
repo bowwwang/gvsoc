@@ -116,6 +116,23 @@ def stage_points(stage):
             pts.append((v, point(f'step4c/{tag}_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v2t')))
             if tag != 'a32x16':
                 pts.append((v, point(f'step4c/{tag}_3d_topic_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=16, attn='v2t')))
+    elif stage == 'step4d':
+        # Final cluster for the memory study (2026-11-10): byte-based RedMule TCDM accounting (model), a decode-shaped
+        # 128x8 array with one pass per W row (1,024 MAC/cycle), kernel v2t. ref* = the 32x16 array re-measured on
+        # the byte-accounted model; the 16-requester points reuse the step-4 gather-only twins.
+        pts.append(({}, point('step4d/ref32x16_single_v2/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v2')))
+        pts.append(({}, point('step4d/ref32x16_single_v2t/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v2t')))
+        big = {'rh': 128, 'rw': 8, 'rp': 0}
+        pts.append((big, point('step4d/a128x8_single_v2t/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v2t')))
+        # v3 = v2t + the two heads of a core interleaved in the softmax + K.Q^T of the next batch under the softmax
+        pts.append((big, point('step4d/a128x8_single_v3/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3')))
+        pts.append((big, point('step4d/a128x8_single_v3s/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3s')))
+        pts.append((big, point('step4d/a128x8_single_v3p/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3p')))
+        for memory in ('mem3d', 'hbm'):
+            tag = '3d' if memory == 'mem3d' else '2d'
+            for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
+                pts.append((big, point(f'step4d/a128x8_{tag}_{qtag}_full/t0', memory, trace, rows='kv', compute='full', steps=16, attn='v3')))
+                pts.append((big, point(f'step4d/a128x8_{tag}_{qtag}_scores/t0', memory, trace, rows='k', compute='scores', attn='v3')))
     else:
         raise ValueError(stage)
     return pts
@@ -222,7 +239,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')

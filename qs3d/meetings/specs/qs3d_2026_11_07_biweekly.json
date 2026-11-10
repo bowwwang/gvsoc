@@ -314,11 +314,27 @@
    ]
   },
   {
+   "title": "Result: step 4d, the compute-scaled cluster — memory-bound again",
+   "bullets": [
+    "## The cluster, stated as a budget: 5 Snitch + 4 Spatz (softmax) + one fp16 RedMule 128x8, one pass per W row = 1,024 MAC/cycle (2 TFLOP/s per cluster), 384 KB TCDM, 4 KB/cycle HWPE port",
+    [
+     "Light RedMule now charges TCDM requests by bytes per cycle (a 16 B Qᵀ row no longer costs a 4 KB cycle); kernel v3: both GEMMs tall, next batch's K·Qᵀ under the softmax",
+     "Single requester: GEMMs **399 → 138 exposed** cycles per batch; Spatz softmax stays ~600 (dependency chain, ~20 cycles per vector instruction) → ~900 per batch, 35 GB/s"
+    ],
+    "## 16 requesters: the memory delivers a batch every ~1,400 cycles per requester → the gather hides the compute",
+    [
+     "iid queries, full: 3D {green|356 GB/s} = 97 % of the gather-only rate (368); 2D 320 → **3D ahead by 11 %**",
+     "topic convoy 158 vs 148; scores-only 382 vs 346 (iid), 225 vs 193 (topic): 3D ahead by 7–16 % on every point, where the compute-bound kernels showed equality"
+    ],
+    "## Consequence: the memory question of the framework is measurable again; step 5 (dataflow B) starts on this cluster"
+   ]
+  },
+  {
    "title": "Next step",
    "bullets": [
-    "## Steps 4b–4c done: P0 kernel 1.37x, decode-shaped 64x8 array +15 % at equal area; still compute-bound by 1.3x → next: softmax interleave (kernel), byte-based RedMule TCDM accounting (model), then P1 second array / P2 softmax unit for the spec",
+    "## Steps 4b–4d done: the cluster is fixed (128x8 RedMule, four Spatz cores), dataflow A memory-bound again (3D 356 vs 2D 320 GB/s) → step 5: dataflow B on this cluster",
     [
-     "P2: streaming softmax unit (SoftEx-class) on the RedMule output path; P3 = P1 + P2 + transposed-W read (~400 cycles per batch, GQA-8 decode memory-bound by 1.3x, MHA by 10x)",
+     "Kernel floor noted: Spatz softmax ~600 cycles per batch; a streaming softmax unit (P2) would halve the arithmetic — relevant for fewer requesters per memory or an fp8 KV cache, not for this 4x4 study",
      "GQA width 16 heads per KV head as a second point; an fp8 KV cache doubles the required MAC/B"
     ],
     "## Step 5 — owner-computes kernel: query to the owners, local attention, partial results back",
@@ -447,6 +463,13 @@
     "Cycles per batch by engine (single requester) and rows read per second with 16 requesters for the v1 kernel, the P0 kernel and the Oᵀ form on 32x16, 64x16 and 64x8; dotted: the gather-only twins"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4c_array_shape/step4c_summary.png"
+  },
+  {
+   "title": "Backup: step 4d, the compute-scaled cluster",
+   "bullets": [
+    "Cycles per batch by engine across kernels and arrays (single requester) and rows read per second with 16 requesters for the v1 kernel, the P0 kernel, the final cluster and the gather-only twins"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4d_final_cluster/step4d_summary.png"
   }
  ]
 }

@@ -141,3 +141,19 @@ access-bound (494 / 528 cycles per GEMM against 256 / 128 of array time); that a
 byte-based before a second-array experiment is interpreted. Knowledge base note
 `DISCUSSION_2026-11-10_step4c-array-shape.md`.
 
+## Step 4d — the compute-scaled cluster (`step4d_final_cluster/`)
+
+The cluster is fixed so that the attention arithmetic is not the limiter, and stated as a budget rather than a
+design result: byte-based TCDM accounting in the light RedMule (one port width per cycle instead of one row),
+a decode-shaped 128 x 8 array with one pass per W row (1,024 MAC/cycle, `exp8_sweep.variant_arch(rh=128, rw=8,
+rp=0)`), and kernel `attn` = v3 (both GEMMs tall, the two heads of a core interleaved, K . Q^T of the next batch
+under the softmax). Driver stage `step4d`; chart `plot_saf_step4d.py`.
+
+Findings: the two GEMMs cost 399 cycles per batch on the new array and 138 exposed with the overlap; the Spatz
+softmax stays at ~600 cycles (the online-softmax dependency chain at ~20 cycles per vector instruction), so one
+requester computes a batch in ~900 cycles, 1.8x the link time. With 16 requesters the shared memory delivers a
+batch per requester only every ~1,400 cycles, so the stage is memory-bound: 356 GB/s with iid queries in 3D =
+97 % of the gather-only rate, and 3D is ahead of 2D again on every point (iid full 356 vs 320, topic 158 vs 148,
+iid scores 382 vs 346, topic scores 225 vs 193). Knowledge base note
+`DISCUSSION_2026-11-10_step4d-final-cluster.md`.
+
