@@ -31,7 +31,7 @@ TRACES = X.IMPL / 'build/traces/lsa'
 
 def point(name, memory, trace, placement='striped', rows='k', order='position', steps=32, requesters=16,
           interface='list_at_requester', query_at='requester', trial=0, window='none', compute='none', heads=8,
-          ndesc=None, **kw):
+          ndesc=None, ctx_mult=16, **kw):
     # window='none' (round 1, agreed 2026-11-07): the sink + window rows are outside the benchmark, every query
     # gathers its top-k rows only; 'owner' / 'striped' keep the round-0 behaviour for reference runs.
     # compute (step 4): 'none' = gather only; 'scores' = Q.K^T + log-sum-exp on K rows; 'full' = attention on
@@ -41,13 +41,15 @@ def point(name, memory, trace, placement='striped', rows='k', order='position', 
         kw['ndesc'] = ndesc
     tm = json.loads((TRACES / trace / 'manifest.json').read_text())
     n = tm['world']['context'] + tm['world']['steps']
+    n = -(-n // ctx_mult) * ctx_mult                  # the harness needs a context that is a multiple of the channel count
     extra = ''.join(f'        self.{k} = {v!r}\n' for k, v in dict(
         org='lsa', memory=memory, trace_dir=str(TRACES / trace), placement=placement, rows=rows, order=order,
         steps=steps, requesters=requesters, interface=interface, query_at=query_at, **kw).items())
     return dict(name=name, exp='lsa', org='lsa', memory=memory, l32=4, C=1, E=16, K=tm['lsa']['top_k'],
                 trial=trial, gran='region', assign='owner', extra=extra, ctx=n, trace=trace,
                 placement=placement, rows=rows, order=order, steps=steps, requesters=requesters,
-                window=window, compute=compute, heads=heads, ndesc=ndesc)
+                window=window, compute=compute, heads=heads, ndesc=ndesc,
+                attn=kw.get('attn', 'v1'), dataflow=kw.get('dataflow', 'A'), qif=kw.get('qif', 1))
 
 
 def stage_points(stage):
@@ -133,6 +135,31 @@ def stage_points(stage):
             for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
                 pts.append((big, point(f'step4d/a128x8_{tag}_{qtag}_full/t0', memory, trace, rows='kv', compute='full', steps=16, attn='v3')))
                 pts.append((big, point(f'step4d/a128x8_{tag}_{qtag}_scores/t0', memory, trace, rows='k', compute='scores', attn='v3')))
+    elif stage == 'step5':
+        # Dataflow B (owner computes) on the step-4d cluster: bring-up with one requester (16 owners, one job each),
+        # then the eight 16-requester points, then queries in flight 2 on 32-query traces.
+        big = {'rh': 128, 'rw': 8, 'rp': 0}
+        pts.append((big, point('step5/b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B')))
+        pts.append((big, point('step5/b_two/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=2, steps=2, attn='v3', dataflow='B')))
+        for memory in ('mem3d', 'hbm'):
+            tag = '3d' if memory == 'mem3d' else '2d'
+            for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
+                pts.append((big, point(f'step5/b_{tag}_{qtag}_full/t0', memory, trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
+                pts.append((big, point(f'step5/b_{tag}_{qtag}_scores/t0', memory, trace, rows='k', compute='scores', attn='v3', dataflow='B')))
+        for qif in (1, 2):
+            pts.append((big, point(f'step5/b_3d_qiid_full_q2_qif{qif}/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, attn='v3', dataflow='B', qif=qif)))
+            pts.append((big, point(f'step5/b_3d_topic_full_q2_qif{qif}/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=32, attn='v3', dataflow='B', qif=qif)))
+        # dataflow A with two queries per requester on the same cluster, for the in-flight comparison
+        pts.append((big, point('step5/a_3d_qiid_full_q2/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, attn='v3')))
+        pts.append((big, point('step5/a_3d_topic_full_q2/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=32, attn='v3')))
+    elif stage == 'step5m8':
+        # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters;
+        # dataflow B owners serve one batch per job, so the ring is 2 slots (the mailbox and the 64 partial
+        # slots must fit the 384 KB TCDM next to the list and the attention scratch)
+        m8 = {'rh': 128, 'rw': 8, 'rp': 0, 'mesh': 8}                  # the step-4d cluster on the 8x8 mesh
+        for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
+            pts.append((m8, point(f'step5/m8_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', ctx_mult=64)))
+            pts.append((m8, point(f'step5/m8_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', ndesc=2, ctx_mult=64)))
     else:
         raise ValueError(stage)
     return pts
@@ -184,7 +211,7 @@ def run_stage(stage, args):
             rec['window'] = p.get('window', 'owner')
             rec['requester_clusters'] = p['requesters']
             rec.update({k: p.get(k) for k in ('compute', 'heads', 'ndesc')})
-            rec['attn'] = p.get('attn', 'v1')
+            rec['attn'] = p.get('attn', 'v1'); rec['dataflow'] = p.get('dataflow', 'A'); rec['qif'] = p.get('qif', 1)
             res = json.loads((out / 'results.json').read_text())['results'][0]
             att = res.get('attention')
             rec['attention'] = {k: att[k] for k in ('pass', 'queries', 'max_dev', 'cycles', 'compute_share_of_window',
@@ -216,7 +243,7 @@ def collect():
             'point': r['point'], 'variant_arch': r['variant_arch'], 'memory': r['memory'], 'trace': r['trace'],
             'placement': r['placement'], 'rows': r['rows'], 'order': r['order'], 'window': r.get('window', 'owner'), 'steps': r['steps'],
             'compute': r.get('compute') or 'none', 'ndesc': r.get('ndesc') or (3 if (r.get('compute') or 'none') != 'none' else 2),
-            'attn': r.get('attn') or 'v1',
+            'attn': r.get('attn') or 'v1', 'dataflow': r.get('dataflow') or 'A', 'qif': r.get('qif') or 1,
             'attn_pass': (r.get('attention') or {}).get('pass'),
             'compute_share': (r.get('attention') or {}).get('compute_share_of_window'),
             'cyc_per_batch_compute': ((r.get('attention') or {}).get('cycles_per_batch') or {}).get('cyc_compute'),
@@ -239,7 +266,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5m8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
