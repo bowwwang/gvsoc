@@ -330,25 +330,43 @@
    ]
   },
   {
+   "title": "Result: step 5, dataflow B — the owner of the rows computes",
+   "bullets": [
+    "## The protocol: a 32 B header into every owner's mailbox; the owner pulls its row list and the query (2 KB; the 4x4 set pushed Q into the mailbox, same numbers within 3 %), runs the step-4d attention on its own rows, returns the partial (m, l, unnormalised Oᵀ); the requester merges on the vector unit + 17 small RedMule GEMMs (1,702 cycles)",
+    "## One query, one requester: window **61.9k → 15.6k cycles** (4x): 16 owners work on it; the busiest owner (17 % of the rows at 8.3 cycles per row) sets the time, not the merge",
+    "## 16 requesters: B is bound by its busiest owner's compute, A by the (balanced) memory side",
+    [
+     "iid queries, full: 3D {red|288} vs A 356 GB/s, 2D 291 vs 320 — per owner job ~1,475 fixed cycles + 8.3 per row (23 % overhead at ~512 rows per job) and the busiest owner holds 22 % more rows than the mean",
+     "topic convoy: 3D {green|169} vs 158, 2D 171 vs 148 — B avoids the hot channel but inherits the same skew as owner load (one owner: 16.5 % of all rows)",
+     "scores mode: 252 / 261 vs 382 / 346 (iid), 216 / 224 vs 225 / 193 (topic); a second query in flight does not help (281 vs 288): owners serve one job at a time",
+     "B's traffic: 0.04 mesh-link bytes per useful byte in 3D (A: 2.5) — the links are free, the compute is not"
+    ],
+    "## 8x8 (64 clusters, 32 requesters, 3D): iid A 558 vs B {green|550}, convoy A 267 vs B 250 — A now bound by its requesters' kernel + a 700–1,460-cycle gather wait (5.5 link-bytes per useful byte), B by its busiest owner's 2-batch jobs (prologue = half a job); neither by memory or links"
+   ]
+  },
+  {
+   "title": "Status: step 5 bring-up, three more defects fixed",
+   "bullets": [
+    "**iDMA write completion**: write-chunk acknowledgements were charged to the oldest burst and transfer; with several remote TCDM writes in flight a burst's remaining size went negative and `wait_all` spun for ever (reads were safe behind the reorder buffer); read bursts also leaked into the write-base queue",
+    "**Runtime RedMule trigger**: X, W, Y moved into t0–t2 in separate asm statements, the custom instruction in a fourth — the compiler reused t0 as scratch in the merge loop and three GEMMs ran with X = W; every earlier kernel worked by luck",
+    "**Generator segment offsets** relative to the query while the requester's list holds its queries back to back: every second query's owners pulled the first query's rows",
+    "Merge rewritten from scalar (11.6k cycles: 128 software exponentials, 2,048 strided element loads) to vector + GEMM (1.7k); mailbox sized by queries in flight, query block preloaded with 8 rows instead of 128 — the 8x8 build fits the 384 KB TCDM with 10 KB to spare"
+   ]
+  },
+  {
    "title": "Next step",
    "bullets": [
-    "## Steps 4b–4d done: the cluster is fixed (128x8 RedMule, four Spatz cores), dataflow A memory-bound again (3D 356 vs 2D 320 GB/s) → step 5: dataflow B on this cluster",
+    "## Step 5 done on 4x4 and 8x8: dataflow B beats A only where A pays a hot channel (convoy +7–16 % at 4x4); with balanced queries B loses 19 % at 4x4 and ties at 8x8 (550 vs 558)",
     [
-     "Kernel floor noted: Spatz softmax ~600 cycles per batch; a streaming softmax unit (P2) would halve the arithmetic — relevant for fewer requesters per memory or an fp8 KV cache, not for this 4x4 study",
-     "GQA width 16 heads per KV head as a second point; an fp8 KV cache doubles the required MAC/B"
-    ],
-    "## Step 5 — owner-computes kernel: query to the owners, local attention, partial results back",
-    [
-     "Mailbox protocol without global barriers; latency model 0.45 µs + 15 ns/hop per message, paid once per (query, owner)",
-     "Placement switch striped / chunked / hashed buckets; 4x4 then 8x8; 2D border-owner counterpart",
-     "Queries in flight per owner — the knob that does not exist in dataflow A"
+     "Levers for B if pursued: batch the jobs of one owner across queries (amortise the 1,475-cycle prologue, 23 %), work stealing from the hot owner, a streaming softmax unit (the 8.3 cycles per row are 70 % softmax)",
+     "The comparison is per cluster budget: B's win case is a mesh whose all-to-all is slower than its owners' compute — at 8x8 both are kernel-bound (A: 900 + 700 wait per batch; B: 1,475-cycle job prologue), neither memory- nor link-bound"
     ],
     "## Step 6 — indexer stage, exact-merge baseline",
     "## Waiting outside the plan",
     [
      "Sink + window rows: requester-local open block (adaptive serving)",
      "Backdoor DRAM preload before any 16x16 run",
-     "Stacked channel speed and port-width sweep"
+     "Stacked channel speed and port-width sweep; GQA-16 and fp8 KV cache as second points"
     ]
    ]
   },
@@ -470,6 +488,44 @@
     "Cycles per batch by engine across kernels and arrays (single requester) and rows read per second with 16 requesters for the v1 kernel, the P0 kernel, the final cluster and the gather-only twins"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4d_final_cluster/step4d_summary.png"
+  },
+  {
+   "title": "Backup: step 5, dataflow B vs A",
+   "bullets": [
+    "One query with one requester (window split for B), rows read per second with 16 requesters against A and the gather-only twins, queries in flight, and the 8x8 mesh"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_summary.png"
+  },
+  {
+   "title": "Backup: step 5 runs (4x4 unless stated; GB/s of rows read; A = step 4d on the same cluster)",
+   "columns": [
+    [
+     {
+      "heading": "full attention (K+V rows), 16 requesters"
+     },
+     {
+      "bullets": [
+       "3D iid: B **288** vs A 356 (gather-only 368); 2D iid: 291 vs 320",
+       "3D topic: B **169** vs A 158; 2D topic: 171 vs 148",
+       "two queries per requester, 3D: iid A 342, B 288 (1 in flight) / 281 (2); topic A 220, B 233 / 226",
+       "one requester: A 61.9k cycles, B 15.6k; two requesters B 28.1k (149 GB/s)"
+      ]
+     }
+    ],
+    [
+     {
+      "heading": "scores only (K rows), 2 queries per requester"
+     },
+     {
+      "bullets": [
+       "3D iid: B 252 vs A 382; 2D iid: 261 vs 346",
+       "3D topic: B 216 vs A 225; 2D topic: 224 vs 193",
+       "owner job: 1,475 fixed + 8.3 cycles per row (full) / 6.3 (scores); merge 1,702 per query; sends 2–7k per query",
+       "8x8, 32 requesters, 3D full: iid A 558 / B 550; convoy A 267 / B 250 (first B run with a 2-slot ring: 170)"
+      ]
+     }
+    ]
+   ]
   }
  ]
 }

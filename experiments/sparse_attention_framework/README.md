@@ -177,5 +177,8 @@ fixed part is 23 % and the row imbalance another 22 % of the busiest owner's tim
 does not help (owners serve one job at a time). B's traffic is 0.04 mesh-link bytes per useful byte in 3D
 (A: 2.5). Three more defects fixed on the way: the iDMA model never completed concurrent remote writes, the
 runtime's RedMule trigger could issue X = W, and the generator's segment offsets were relative to the query.
-8x8 (64 clusters, 32 requesters): see the knowledge base note. Knowledge base note
+8x8 (64 clusters, 64 stacked channels, 32 requesters, 3D full; the owners pull Q with the list): iid A 558
+vs B 550, convoy A 267 vs B 250: A is no longer memory-bound but bound by its requesters' kernel plus a longer
+gather wait (5.2-5.7 mesh-link bytes per useful byte), B by its busiest owner whose jobs are now 2 batches each
+(the 1,475-cycle prologue is half of a job). Knowledge base note
 `DISCUSSION_2026-11-10_step5-results-dataflow-b.md`.
