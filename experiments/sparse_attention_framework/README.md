@@ -157,3 +157,25 @@ batch per requester only every ~1,400 cycles, so the stage is memory-bound: 356 
 iid scores 382 vs 346, topic scores 225 vs 193). Knowledge base note
 `DISCUSSION_2026-11-10_step4d-final-cluster.md`.
 
+## Step 5 — dataflow B: the owner of the rows computes (`step5_dataflow_b/`)
+
+The alternative to gathering: the requester sends its query (2 KB) and a 32 B header into a mailbox slot in
+every owner's TCDM; the owner pulls the row list of its segment, streams its own rows from its own channel
+through the step-4d pipelined attention and returns the partial (fp16 m, l and the unnormalised O^T, 2.1 KB);
+the requester merges the partials with log-sum-exp on the vector unit and 17 small RedMule GEMMs (1,702 cycles
+per query). Every cluster is a requester for its own queries and an owner for everybody's, no global barrier
+inside the window, every merged result checked against the fp32 reference. Driver stages `step5` (4x4) and
+`step5m8` (8x8, `variant_arch(mesh=8)`); chart `plot_saf_step5.py`; owner-side table `saf_step5_owners.py`.
+
+Findings (4x4, 16 requesters, GB/s of rows read; A = step 4d): B cuts the latency of one query 4x (15.6k vs
+61.9k cycles, 16 owners working on it) but on the fixed cluster B is bound by its busiest owner's compute
+while A is memory-bound and perfectly balanced: iid queries 3D 288 vs A 356, 2D 291 vs 320; convoy queries
+3D 169 vs 158, 2D 171 vs 148 (B avoids the hot channel but inherits the same skew as owner load); scores mode
+252 / 261 vs 382 / 346 (iid) and 216 / 224 vs 225 / 193 (topic). Per owner job (~512 rows) 5,800 cycles =
+1,475 fixed (list pull, Q^T, the first gather and GEMM not overlapped, the partial DMA) + 8.3 per row, so the
+fixed part is 23 % and the row imbalance another 22 % of the busiest owner's time; a second query in flight
+does not help (owners serve one job at a time). B's traffic is 0.04 mesh-link bytes per useful byte in 3D
+(A: 2.5). Three more defects fixed on the way: the iDMA model never completed concurrent remote writes, the
+runtime's RedMule trigger could issue X = W, and the generator's segment offsets were relative to the query.
+8x8 (64 clusters, 32 requesters): see the knowledge base note. Knowledge base note
+`DISCUSSION_2026-11-10_step5-results-dataflow-b.md`.

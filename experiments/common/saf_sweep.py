@@ -152,14 +152,18 @@ def stage_points(stage):
         # dataflow A with two queries per requester on the same cluster, for the in-flight comparison
         pts.append((big, point('step5/a_3d_qiid_full_q2/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, attn='v3')))
         pts.append((big, point('step5/a_3d_topic_full_q2/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=32, attn='v3')))
+    elif stage == 'step5pq':
+        # calibration of the pull-Q protocol (the owner pulls Q with the list; the 4x4 set above pushed Q into the mailbox)
+        big = {'rh': 128, 'rw': 8, 'rp': 0}
+        pts.append((big, point('step5/pq_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
+        pts.append((big, point('step5/pq_b_3d_topic_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
     elif stage == 'step5m8':
-        # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters;
-        # dataflow B owners serve one batch per job, so the ring is 2 slots (the mailbox and the 64 partial
-        # slots must fit the 384 KB TCDM next to the list and the attention scratch)
+        # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters
+        # (the owners pull Q with the list, so the 64 partial slots and the 3-slot ring fit the 384 KB TCDM)
         m8 = {'rh': 128, 'rw': 8, 'rp': 0, 'mesh': 8}                  # the step-4d cluster on the 8x8 mesh
         for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
             pts.append((m8, point(f'step5/m8_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', ctx_mult=64)))
-            pts.append((m8, point(f'step5/m8_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', ndesc=2, ctx_mult=64)))
+            pts.append((m8, point(f'step5/m8_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', ctx_mult=64)))
     else:
         raise ValueError(stage)
     return pts
@@ -266,7 +270,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5m8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5m8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')

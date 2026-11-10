@@ -21,7 +21,10 @@ def res(point):
         return json.loads(f.read_text())['results'][0]
     return None
 def val(p, k='agg_gbps'): return float(rows[p][k]) if p in rows and rows[p][k] not in ('', 'None') else np.nan
-fig, ax = plt.subplots(1, 3, figsize=(19, 6.2), layout='constrained', facecolor=SURF, gridspec_kw={'width_ratios': [1, 1.6, 1.1]})
+M8 = [('iid', 'step5/m8_a_3d_qiid_full/t0', 'step5/m8_b_3d_qiid_full/t0'), ('topic', 'step5/m8_a_3d_topic_full/t0', 'step5/m8_b_3d_topic_full/t0')]
+m8 = [grp for grp in M8 if any(p in rows for p in grp[1:])]
+npanel = 4 if m8 else 3
+fig, ax = plt.subplots(1, npanel, figsize=(19 + (4.5 if m8 else 0), 6.2), layout='constrained', facecolor=SURF, gridspec_kw={'width_ratios': [1, 1.6, 1.1] + ([0.9] if m8 else [])})
 # left: one query, one requester
 LEFT = [('A, requester\ngathers + computes', 'step4d/a128x8_single_v3/t0'), ('B, owners compute\n(1 requester)', 'step5/b_single/t0'),
         ('B, owners compute\n(2 requesters)', 'step5/b_two/t0')]
@@ -61,7 +64,7 @@ for k, (lab, col, vals) in enumerate(series):
     ax[1].bar(xg + off, vals, width=w, color=col, label=lab)
     for i, v in enumerate(vals):
         if not np.isnan(v): ax[1].text(i + off, v + 4, f'{v:.0f}', ha='center', fontsize=7, color=TXT)
-ax[1].set(title='Rows read per second over the query set, 16 requesters, 2 queries each (GB/s)', ylim=(0, 520))
+ax[1].set(title='Rows read per second, 16 requesters (full: 1 query each, scores: 2) (GB/s)', ylim=(0, 520))
 ax[1].legend(frameon=False, loc='upper right', fontsize=8); ax[1].set_xticks(xg); ax[1].set_xticklabels([grp[0] for grp in g], fontsize=8)
 # right: queries in flight
 Q2 = [('3D iid full', 'step5/a_3d_qiid_full_q2/t0', 'step5/b_3d_qiid_full_q2_qif1/t0', 'step5/b_3d_qiid_full_q2_qif2/t0'),
@@ -77,6 +80,15 @@ for k, (lab, col, vals) in enumerate(qs):
         if not np.isnan(v): ax[2].text(i + off, v + 4, f'{v:.0f}', ha='center', fontsize=7, color=TXT)
 ax[2].set(title='Two queries per requester: queries in flight (GB/s)', ylim=(0, 520)); ax[2].legend(frameon=False, loc='upper right', fontsize=8)
 ax[2].set_xticks(xq); ax[2].set_xticklabels([grp[0] for grp in q], fontsize=8)
+if m8:   # 8x8: 64 clusters and 64 stacked channels, the 32 queries of the trace on 32 requesters
+    xm = np.arange(len(m8))
+    for k, (lab, col, vals) in enumerate([('A, 8x8', ORANGE, [val(grp[1]) for grp in m8]), ('B, 8x8', BLUE, [val(grp[2]) for grp in m8])]):
+        off = (k - 0.5) * 0.3
+        ax[3].bar(xm + off, vals, width=0.3, color=col, label=lab)
+        for i, v in enumerate(vals):
+            if not np.isnan(v): ax[3].text(i + off, v + 6, f'{v:.0f}', ha='center', fontsize=7, color=TXT)
+    ax[3].set(title='8x8: 64 clusters, 32 requesters, 3D (GB/s)'); ax[3].legend(frameon=False, loc='upper right', fontsize=8)
+    ax[3].set_xticks(xm); ax[3].set_xticklabels([grp[0] + ' full' for grp in m8], fontsize=8)
 for a in ax:
     a.set_facecolor(SURF); a.grid(axis='y', color='#e7e6e2'); a.set_axisbelow(True)
     for sp in ('top', 'right'): a.spines[sp].set_visible(False)
