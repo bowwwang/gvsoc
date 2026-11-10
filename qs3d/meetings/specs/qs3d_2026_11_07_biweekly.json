@@ -298,9 +298,25 @@
    ]
   },
   {
+   "title": "Result: step 4c, the RedMule array shape for decode",
+   "bullets": [
+    "## Both GEMMs tall (K·Qᵀ and Oᵀ = Vᵀ·Pᵀ), three arrays by one arch line each",
+    [
+     "32x16 (today, 512 MAC/cycle): RedMule 1,459 cycles per batch; 64x16 tall (1,024 MAC/cycle): **1,150**; 64x8 reshaped (512 MAC/cycle, today's area): **1,114**",
+     "→ the width is free at 8 heads per KV head: **the shape is the lever, not the size** — the array was the wrong shape for decode"
+    ],
+    "## 16 requesters, iid queries: 64x8 {green|280 GB/s} (P0 249, v1 185) vs 368 for the gather alone → still compute-bound (91 % of the 307 GB/s bound); convoy 128–132, hot-owner bound",
+    "## What is left per batch: RedMule 1,114, softmax 587 (now a third), transpose 9",
+    [
+     "Softmax: interleave the two heads per core → ~300 cycles → bound ≈ the gather rate (the knee); P2 is the hardware version",
+     "Model fidelity before P1 (second array): the light RedMule charges one TCDM access per row whatever its width, so tall tiles are access-bound (494 / 528 cycles per GEMM vs 256 / 128 of array time) — make it byte-based"
+    ]
+   ]
+  },
+  {
    "title": "Next step",
    "bullets": [
-    "## Step 4b done (P0 kernel, 1.37x, still compute-bound) → P1 next: taller array + Oᵀ = Vᵀ·Pᵀ, then decide P2 / P3 for the spec",
+    "## Steps 4b–4c done: P0 kernel 1.37x, decode-shaped 64x8 array +15 % at equal area; still compute-bound by 1.3x → next: softmax interleave (kernel), byte-based RedMule TCDM accounting (model), then P1 second array / P2 softmax unit for the spec",
     [
      "P2: streaming softmax unit (SoftEx-class) on the RedMule output path; P3 = P1 + P2 + transposed-W read (~400 cycles per batch, GQA-8 decode memory-bound by 1.3x, MHA by 10x)",
      "GQA width 16 heads per KV head as a second point; an fp8 KV cache doubles the required MAC/B"
@@ -424,6 +440,13 @@
     "Cycles per 128-row batch by engine (v1 left, v2 right), run time of the query set and rows read per second with the gather-only twin; dashed: the compute bounds 194 (v1) and 266 (v2)"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4b_kernel/step4b_summary.png"
+  },
+  {
+   "title": "Backup: step 4c, array shape",
+   "bullets": [
+    "Cycles per batch by engine (single requester) and rows read per second with 16 requesters for the v1 kernel, the P0 kernel and the Oᵀ form on 32x16, 64x16 and 64x8; dotted: the gather-only twins"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4c_array_shape/step4c_summary.png"
   }
  ]
 }

@@ -126,3 +126,18 @@ owner); scores-only 277 GB/s. Dataflow A stays compute-bound at this GQA ratio u
 the next experiment is P1 (a taller array, `redmule_ce_height` = 64, with P.V in the O^T = V^T . P^T form).
 Details in the knowledge base note `DISCUSSION_2026-11-09_step4b-results.md`.
 
+## Step 4c — the RedMule array shape for decode (`step4c_array_shape/`)
+
+Step 1 of the compute-scaling plan: both GEMMs with the keys / d as the array's row dimension (`attn` = v2t:
+O^T = V^T . P^T, V transposed under the K . Q^T GEMM, P^T by strided stores), then three arrays by one arch line
+each (`exp8_sweep.variant_arch(rh, rw)`): 32x16 (today), 64x16 (tall), 64x8 (reshaped, the same MAC count as
+today). Driver stage `step4c`; chart `plot_saf_step4c.py`.
+
+Findings: the array width is free at 8 heads per KV head, so the shape is the lever: 64x8 matches 64x16 within 3 %
+(RedMule 1,114 vs 1,150 cycles per batch, 1,429 on 32x16), 1,710 cycles per batch in all, iid queries 280 GB/s
+(P0 249) against 368 for the gather alone, so dataflow A is still compute-bound and the softmax (587) is now a
+third of the batch. The light RedMule charges one TCDM access per row whatever its width, so its tall tiles are
+access-bound (494 / 528 cycles per GEMM against 256 / 128 of array time); that accounting has to become
+byte-based before a second-array experiment is interpreted. Knowledge base note
+`DISCUSSION_2026-11-10_step4c-array-shape.md`.
+

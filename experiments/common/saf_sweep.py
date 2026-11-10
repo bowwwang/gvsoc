@@ -106,6 +106,16 @@ def stage_points(stage):
             for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
                 pts.append(({}, point(f'step4b/{tag}_{qtag}_full/t0', memory, trace, rows='kv', compute='full', steps=16, attn='v2')))
                 pts.append(({}, point(f'step4b/{tag}_{qtag}_scores/t0', memory, trace, rows='k', compute='scores', attn='v2')))
+    elif stage == 'step4c':
+        # Step 1 of the compute-scaling discussion (2026-11-10): the array shape. P.V as O^T = V^T . P^T (attn v2t)
+        # so that both GEMMs have the keys / d as rows; the default 32x16 array as the kernel-form reference,
+        # then a tall 64x16 array and an area-neutral 64x8 reshape (one arch line each).
+        for v, tag in (({}, 'a32x16'), ({'rh': 64, 'rw': 16}, 'a64x16'), ({'rh': 64, 'rw': 8}, 'a64x8')):
+            pts.append((v, point(f'step4c/{tag}_single_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full',
+                                 requesters=1, steps=1, attn='v2t')))
+            pts.append((v, point(f'step4c/{tag}_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v2t')))
+            if tag != 'a32x16':
+                pts.append((v, point(f'step4c/{tag}_3d_topic_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=16, attn='v2t')))
     else:
         raise ValueError(stage)
     return pts
@@ -212,7 +222,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
