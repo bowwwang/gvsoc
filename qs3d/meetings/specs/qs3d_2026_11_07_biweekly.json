@@ -334,11 +334,11 @@
    "bullets": [
     "## Roles: the requester R owns the query; an owner O is any cluster whose stacked channel holds some of the query's selected rows (3D: every cluster owns one channel). Every cluster is R for its own queries and O for everybody's — same code, no global barrier inside the window",
     [
-     "**1 Send.** R writes a 32 B header into a mailbox slot in each owner's TCDM: flag, requester, query, number of rows, and the addresses of the row list and of Q in R's own TCDM (16 DMAs, ~500 cycles per query)",
+     "**1 Send.** R writes a 32 B header into a mailbox slot in each owner's TCDM: flag, requester id, result-slot row (query number mod queries in flight), tokens of this owner's segment, and the addresses of that segment's row list and of Q in R's own TCDM (16 DMAs, ~500 cycles per query)",
      "**2 Pull.** O polls its mailbox between jobs; a set flag is a job. It pulls that segment's row list (1–2 KB) and Q (2 KB) with two DMAs and one wait (~200 cycles)",
      "**3 Gather locally.** O streams its rows from its OWN channel through the 3-slot ring — the step-4 gather kernel with every address local, nothing crosses the NoC",
      "**4 Compute.** O runs the step-4d attention on its rows: Sᵀ = K·Qᵀ and Oᵀ += Vᵀ·Pᵀ on the 128x8 RedMule, the online softmax on the four Spatz cores, next batch's K·Qᵀ under the softmax (~1,100 cycles per 128-row batch = 8.3 per row, plus a ~1,475-cycle prologue per job)",
-     "**5 Return.** O DMAs the partial into R's result slot for (query, owner): the unnormalised Oᵀ (2 KB), then a 64 B head with the flag, m[8] and l[8] in fp16 — flag last, so a set flag means the data is there",
+     "**5 Return.** O DMAs the partial into R's result block, row = result-slot row, column = O's own cluster id: the unnormalised Oᵀ (2 KB), then a 64 B head with the flag, m[8] and l[8] in fp16 — flag last, so a set flag means the data is there",
      "**6 Merge.** When all owners' flags are in, R merges: m = max mₒ, eₒ = exp(mₒ − m), l = Σ eₒ lₒ on the vector unit (one 16-lane vector per head), Oᵀ = Σ Oₒᵀ·diag(eₒ) as 16 small RedMule GEMMs, then ·diag(1/l) — 1,702 cycles; checked against the fp32 reference"
     ],
     "## Compared with dataflow A: the rows (2 MB per query) never leave their channel; what moves is 16 headers, 16 list+Q pulls (~3.5 KB each) and 16 partials (2.1 KB each) — 0.04 mesh-link bytes per useful byte instead of 2.5"

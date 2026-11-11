@@ -77,7 +77,7 @@ def draw_sequence(sq, fs=7.6, title=True):
         sq.text((x0 + x1) / 2, y + dy, text, ha='center', va='bottom', fontsize=fs, color=TXT)
     def note(y, x, text, col=TXT, ha='center', w='normal'):
         sq.text(x, y, text, ha=ha, va='center', fontsize=fs, color=col, weight=w, bbox=dict(boxstyle='round,pad=0.25', fc='white', ec=col if col != TXT else LIGHT, lw=0.8), zorder=5)
-    msg(0.885, 0.09, 0.40, '1  header (32 B): flag, requester, query, rows, list + Q addresses   [x 16 owners, ~500 cycles per query]', ORANGE)
+    msg(0.885, 0.09, 0.40, '1  header (32 B): flag, requester id, result-slot row, tokens, list + Q addresses   [x 16 owners, ~500 cycles per query]', ORANGE)
     note(0.835, 0.40, 'poll the 16 mailbox slots between jobs; flag set -> job', BLUE)
     msg(0.79, 0.40, 0.09, "2  pull the list (1-2 KB) and Q (2 KB) from R's TCDM, one wait  [~200 cycles]", TEAL)
     note(0.735, 0.53, 'job prologue: Q^T, first gather, first K.Q^T not overlapped   [~1,475 cycles per job incl. epilogue]', TXT)
@@ -89,7 +89,7 @@ def draw_sequence(sq, fs=7.6, title=True):
     note(0.508, 0.66, 'online softmax on 4 Spatz cores: m, P^T, l   [~735 cycles]', TEAL)
     msg(0.468, 0.66, 0.40, 'P^T ready', TEAL, lw=1, dy=-0.03)
     note(0.425, 0.40, 'RedMule: O^T += V^T.P^T   [140 exposed]', BLUE)
-    msg(0.37, 0.40, 0.09, "5  partial: O^T (2 KB) then the 64 B head (flag, m[8], l[8]) into R's slot for (query, owner)", PURPLE)
+    msg(0.37, 0.40, 0.09, "5  partial: O^T (2 KB) then the 64 B head (flag, m[8], l[8]) into R's result slot [row, owner id]", PURPLE)
     note(0.315, 0.09, "R serves its own owner jobs meanwhile;\nbetween jobs it polls its 16 result flags", ORANGE)
     note(0.245, 0.09, '6  all 16 in -> merge   [1,702 cycles]', ORANGE, w='bold')
     sq.text(0.16, 0.18, 'vector unit, per head: m = max_o m_o,  e_o = exp(m_o - m),  l = sum_o e_o l_o  (16 lanes, strided over the slots)\n'
@@ -121,7 +121,7 @@ def draw_sequence_slide(sq, fs=7.2):
     def box(y, x, text, col, w='normal', ha='center'):
         sq.text(x, y, text, ha=ha, va='center', fontsize=fs, color=TXT, weight=w, bbox=dict(boxstyle='round,pad=0.22', fc='white', ec=col, lw=0.8), zorder=5)
     rows = [0.895, 0.825, 0.755, 0.70, 0.59, 0.52, 0.455, 0.39, 0.30, 0.225, 0.15, 0.07]
-    arrow(rows[0], 0.07, 0.40, '1  header, 32 B: flag, requester, query, rows, list + Q addresses   [x 16 owners, ~500 cycles per query]', ORANGE, left=0.085)
+    arrow(rows[0], 0.07, 0.40, '1  header, 32 B: flag, requester id, result-slot row, tokens, list + Q addresses   [x 16 owners, ~500 cycles per query]', ORANGE, left=0.085)
     box(rows[1], 0.40, 'polls its mailbox between jobs; a set flag is a job', BLUE)
     arrow(rows[2], 0.40, 0.07, "2  pulls the list (1-2 KB) and Q (2 KB) from R's TCDM, one wait   [~200 cycles]", TEAL, left=0.085)
     box(rows[3], 0.52, 'job prologue: Q^T, first gather + first K.Q^T not overlapped   [~1,475 cycles per job, incl. the epilogue]', TXT)
@@ -130,7 +130,7 @@ def draw_sequence_slide(sq, fs=7.2):
     arrow(rows[4] - 0.02, 0.94, 0.40, '3  gather: 128 rows (K | V) from the OWN channel, no NoC', GREEN)
     box(rows[5], 0.40, 'RedMule: S^T = K.Q^T of the next batch', BLUE); box(rows[5], 0.70, '4  softmax: m, P^T, l   [~735 cycles]', TEAL)
     arrow(rows[6], 0.70, 0.40, 'P^T ready', TEAL, lw=1); box(rows[7], 0.40, 'RedMule: O^T += V^T.P^T   [140 exposed]', BLUE)
-    arrow(rows[8], 0.40, 0.07, "5  partial: O^T (2 KB), then the 64 B head with flag, m[8], l[8] into R's slot for (query, owner)", PURPLE, left=0.085)
+    arrow(rows[8], 0.40, 0.07, "5  partial: O^T (2 KB), then the 64 B head with flag, m[8], l[8] into R's result slot [row, owner id]", PURPLE, left=0.085)
     box(rows[9], 0.07, 'serves its own owner jobs meanwhile; between jobs it polls its 16 result flags', ORANGE, ha='left')
     box(rows[10], 0.07, '6  all 16 in: merge   [1,702 cycles]', ORANGE, w='bold', ha='left')
     sq.text(0.285, rows[10], 'vector unit, per head: m = max m_o, e_o = exp(m_o - m), l = sum e_o l_o;  RedMule: Y = sum O_o^T diag(e_o) (16 GEMMs), O^T = Y diag(1/l) (1 GEMM)', fontsize=fs - 1.1, color=TXT, va='center', ha='left', clip_on=True)
