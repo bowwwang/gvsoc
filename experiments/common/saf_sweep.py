@@ -167,6 +167,12 @@ def stage_points(stage):
             pts.append((s8, point(f'step5/s8_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3')))
             pts.append((big, point(f'step5/hw16_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
         pts.append((big, point('step5/hw16_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B')))
+    elif stage == 'step5pf':
+        # timeline runs (kernel markers on, perfetto.json + PNG from the perfetto step): structure, not headline numbers
+        s8 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 8}
+        pts.append((s8, point('step5/pf_s8_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', trace_stages=1)))
+        pts.append((s8, point('step5/pf_s8_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', trace_stages=1)))
+        pts.append((s8, point('step5/pf_s8_a_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', trace_stages=1)))
     elif stage == 'step5m8':
         # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters
         # (the owners pull Q with the list, so the 64 partial slots and the 3-slot ring fit the 384 KB TCDM)
@@ -220,6 +226,9 @@ def run_stage(stage, args):
         def work(item):
             p, out = item
             X.run_and_report(out, env)
+            if 'trace_stages' in p.get('extra', ''):
+                with (out / 'perfetto.log').open('w') as log:
+                    X.sh(env, out, 'perfetto', log=log)
             rec = X8.metrics(p, out)
             rec.update({k: p[k] for k in ('trace', 'placement', 'rows', 'order', 'steps')})
             rec['window'] = p.get('window', 'owner')
@@ -280,7 +289,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5m8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5m8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
