@@ -220,3 +220,32 @@ now runs on core 0 inside the batch loop, and the eight softmax cores wait for i
 latency, not from the critical path. Next lever (proposed, not implemented): core 0 control-only with softmax on cores
 1-8 (the 8-Spatz variant already builds nine cores, core 8 plain and idle) and Q^T on the transpose engine, so that the
 job management runs beside the softmax instead of before it.
+
+## Step 5d — core 0 as the owner's control core (`step5_dataflow_b/*cc_*`, stage `step5cc`, variant `_s9p0`)
+Option A of the plan (user's choice): nine Spatz cores and no plain core (`variant_arch(spatz=9, plain=0)`), core 0 runs
+no softmax but the owner's control (mailbox, pulls, Q^T, descriptors, waits, both GEMM triggers, partial return) and the
+requester role; cores 1-8 run the softmax, one head each. The next job's state machine (take: mailbox scan + pulls;
+open: Q^T, O = 0) advances in one non-blocking slice per batch under the back GEMM; K.Q^T(g+1) is triggered first;
+softmax(g+1) is released right after the V^T.P^T(g) trigger (P^T double-buffered, S^T pre-zeroed under the back GEMM);
+four-slot ring (kernel `ssw_dataflow_b.h`, cfg `control_core=1`, SDK 7784db0 + 5972694). Five kernel iterations, each
+decided by the trace, are logged in the knowledge-base note `DISCUSSION_2026-11-11_step5d-plan-control-core.md` §6; the
+no-barrier variant (counters in TCDM) was slower because nine spinning cores slow the RedMule, the barrier register is
+free. The 16-requester runs found a job-start defect (a job opened during the previous job's last batch had no K.Q^T in
+flight); the four-requester point `cc_pf_s9_b_3d_qiid_r4` now tests the prefetch paths in minutes.
+
+| 4x4, 3D, full | step 5b (8 Spatz) | step 5c prefetch | step 5d control core | busiest owner, cycles per batch (5b / 5c / 5d) |
+|---|---|---|---|---|
+| iid, 16 requesters | 368.5 GB/s | 388.8 | **441.3 (+20 %)** | 1,018 / 952 / 839 |
+| convoy, 16 requesters | 228.3 | 224.8 | **247.4 (+8 %)** | 788 / 828 / 753 |
+| one requester | 183.2 | 165 | **191.5** | 791 / 941 / 785 (605 per steady batch = the gather stream) |
+
+All pass the reference check. Timeline of the busiest owner at 16 requesters iid (`timeline_cc_s9_b_3d_qiid_full.png`,
+`..._summary_...txt`, `perfetto_cc_s9_b_3d_qiid_full.json.gz`; 5b: `timeline_s8_b_3d_qiid_full.*`): window 74.9 us
+(5b 97.8), fixed parts 0.64 us per job (2.22), gather DMA busy 71 % (54 %), cluster-to-cluster DMA 25 % (15 %;
+80 transfers of 450 ns mean, queued behind gathers on the one engine), RedMule 38 % (27 %). The owner is now bound by
+its one DMA engine: gathers (~51 us) plus the list and Q pulls and the partial returns (~19 us) fill its 70.6 us of
+jobs. Next lever (not implemented): take the pulls off the owner's engine (the requester pushes list and Q, as in the
+step-5 `pq` protocol) and/or a second engine for cluster-to-cluster transfers; then the imbalance (1.13-1.16).
+Caveat: dataflow A on `_s9p0` runs at 304.8 GB/s against 348.5 on `_s8` with the same kernel (gather wait 810 vs 760
+cycles per batch): the ninth vector core costs the memory side in the model; to be checked with option B's variant
+(eight Spatz on cores 1-8, plain core 0).

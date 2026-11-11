@@ -235,6 +235,8 @@ def run_stage(stage, args):
             for stale in ('exp2.json', 'exp3.json', 'exp8.json'):
                 if (o / stale).exists():
                     (o / stale).unlink()
+            if args.report_only:                                    # the simulation ran: redo the report and the record only
+                built.append((p, o)); print(f'REPORT_ONLY {vname} {p["name"]}', flush=True); continue
             try:
                 out = X.build(p, env, p['ctx'])
             except subprocess.CalledProcessError as e:
@@ -245,7 +247,11 @@ def run_stage(stage, args):
 
         def work(item):
             p, out = item
-            X.run_and_report(out, env)
+            if args.report_only:
+                with (out / 'report.log').open('w') as log:
+                    X.sh(env, out, 'report', log=log)
+            else:
+                X.run_and_report(out, env)
             if 'trace_stages' in p.get('extra', ''):
                 with (out / 'perfetto.log').open('w') as log:
                     X.sh(env, out, 'perfetto', log=log)
@@ -312,6 +318,7 @@ def main():
     ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5m8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
+    ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
     ap.add_argument('--only', nargs='*')
     a = ap.parse_args()
     if a.stage != 'collect':
