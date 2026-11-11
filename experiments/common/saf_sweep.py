@@ -166,6 +166,7 @@ def stage_points(stage):
             pts.append((s8, point(f'step5/s8_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
             pts.append((s8, point(f'step5/s8_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3')))
             pts.append((big, point(f'step5/hw16_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
+        pts.append((big, point('step5/hw16_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B')))
     elif stage == 'step5m8':
         # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters
         # (the owners pull Q with the list, so the 64 partial slots and the 3-slot ring fit the 384 KB TCDM)

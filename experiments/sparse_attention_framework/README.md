@@ -182,3 +182,17 @@ vs B 550, convoy A 267 vs B 250: A is no longer memory-bound but bound by its re
 gather wait (5.2-5.7 mesh-link bytes per useful byte), B by its busiest owner whose jobs are now 2 batches each
 (the 1,475-cycle prologue is half of a job). Knowledge base note
 `DISCUSSION_2026-11-10_step5-results-dataflow-b.md`.
+
+## Step 5b — dataflow B pushed to its channel bound (`step5_dataflow_b/step5b_summary.png`)
+
+Eight Spatz cores per cluster (one head each, `variant_arch(spatz=8)`, suffix `_s8`) and the fp16 bookkeeping of
+the online softmax, the partial return and the merge on the FPU (`flh/fsh/fcvt`; the runtime's software
+conversions cost ~25 cycles each on the critical path). Driver stage `step5b`; points `step5/s8_*` (8 Spatz) and
+`step5/hw16_*` (4 Spatz with the FPU conversions only).
+
+Findings (4x4, 3D, full, GB/s): B 16 requesters iid 281 -> 342 (FPU fp16) -> 368 (8 Spatz), convoy 171 -> 205 ->
+228; A stays memory-bound (348 vs 356 iid). The busiest owner's batch after the first: 916 -> 714 -> 634 cycles
+against the channel's 585 (softmax phase 721 -> 514 -> 411), so the 8-Spatz owner is at 92 % of its channel and
+memory-bound at 16 requesters (steady batch 601-624). B is now ahead of A on both query models; what separates
+it from its channel bound (~730 iid) is the per-job fixed cost (prologue ~1,300 + return ~410-750, 33-40 % of
+the busiest owner at 16 jobs). Knowledge base note `DISCUSSION_2026-11-11_step5b-plan-eight-spatz.md`.

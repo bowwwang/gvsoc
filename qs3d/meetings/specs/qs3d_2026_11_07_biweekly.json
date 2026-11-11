@@ -378,12 +378,26 @@
    ]
   },
   {
+   "title": "Result: step 5b, dataflow B pushed to its channel bound",
+   "bullets": [
+    "## Two changes after the step-5 review: eight Spatz cores per cluster (one head each) and the fp16 bookkeeping of the online softmax, the partial return and the merge on the FPU (the runtime's software conversions cost ~25 cycles each, serial between dependent vector steps)",
+    "## Busiest owner, cycles per 128-row batch: **916 → 714 → 634** against the channel's 585 (softmax phase 721 → 514 → 411; back GEMM 145 unchanged; gather wait now visible) — at 16 requesters the 8-Spatz owner's steady batch is 601–624: memory-bound",
+    "## 16 requesters, 4x4, 3D, GB/s: iid B 281 → 342 → {green|368} vs A 356 / 348 (8 Spatz); convoy B 171 → 205 → {green|228} vs A 158 / 173 — B ahead on both query models, A unchanged where it is memory-bound",
+    [
+     "per job the fixed cost stays: prologue ~1,300 (first gather 672, Qᵀ ~330, first K·Qᵀ) + partial return ~410–750 (16 conversions gone) → 33–40 % of the busiest owner at 16 jobs; B's channel bound would be ~730 iid",
+     "merge 1,702 → 1,324 per query; one query with one requester 15.6k → 11.5k cycles",
+     "defect met: scalar FP registers read by queued vector ops must be pinned register variables kept live — the FPU helpers made the compiler reuse fa2/fa3 in the two-head softmax path (reference check caught it)"
+    ],
+    "## Reading: once an owner's kernel keeps pace with its own channel, B wins on both query models; the remaining levers are the per-job prologue (prefetch) and a streaming softmax unit"
+   ]
+  },
+  {
    "title": "Next step",
    "bullets": [
-    "## Step 5 done on 4x4 and 8x8: dataflow B beats A only where A pays a hot channel (convoy +7–16 % at 4x4); with balanced queries B loses 19 % at 4x4 and ties at 8x8 (550 vs 558)",
+    "## Step 5 and 5b done: on the 4d cluster B beats A only in the convoy case; with one Spatz core per head and FPU fp16 bookkeeping B reaches its channel bound and beats A on both query models (iid 368 vs 348–356, convoy 228 vs 158–173)",
     [
-     "Levers for B if pursued: batch the jobs of one owner across queries (amortise the 1,475-cycle prologue, 23 %), work stealing from the hot owner, a streaming softmax unit (the 8.3 cycles per row are 70 % softmax)",
-     "The comparison is per cluster budget: B's win case is a mesh whose all-to-all is slower than its owners' compute — at 8x8 both are kernel-bound (A: 900 + 700 wait per batch; B: 1,475-cycle job prologue), neither memory- nor link-bound"
+     "Next levers for B: prefetch the next job's list, Q and first batch (the ~1,300-cycle prologue is 33–40 % of the busiest owner at 16 jobs), work stealing from the hot owner in the convoy case, a streaming softmax unit (411 of 634 cycles per batch)",
+     "8x8 on the 8-Spatz cluster: B should now pull ahead of A (558 vs 550 at 4 Spatz), since its owners were kernel-bound with two-batch jobs"
     ],
     "## Step 6 — indexer stage, exact-merge baseline",
     "## Waiting outside the plan",
@@ -550,6 +564,13 @@
      }
     ]
    ]
+  },
+  {
+   "title": "Backup: step 5b, batch breakdown and rates",
+   "bullets": [
+    "Busiest owner's cycles per 128-row batch after the first (one requester) on the three kernels/clusters, against the channel's 585; rows read per second with 16 requesters for A and B on the 4- and 8-Spatz clusters"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5b_summary.png"
   }
  ]
 }
