@@ -193,6 +193,14 @@ def stage_points(stage):
         pts.append((s9, point('step5/cc_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
         pts.append((s9, point('step5/cc_s9_a_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3')))
         pts.append((s9, point('step5/cc_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))   # four jobs per owner: the prefetch paths in minutes
+        # step 5e: out-of-order retirement of the DMA read bursts (variant _o1: responses released in arrival order, several AXI
+        # ids): a remote pull ahead of channel rows no longer holds the rows' data in the reorder buffer
+        s9o1 = dict(s9, ooo=1)
+        pts.append((s9o1, point('step5/o1_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
+        pts.append((s9o1, point('step5/o1_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((s9o1, point(f'step5/o1_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4)))
+        pts.append((s9o1, point('step5/o1_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
     elif stage == 'step5m8':
         # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters
         # (the owners pull Q with the list, so the 64 partial slots and the 3-slot ring fit the 384 KB TCDM)
