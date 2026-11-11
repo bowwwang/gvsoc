@@ -249,3 +249,29 @@ step-5 `pq` protocol) and/or a second engine for cluster-to-cluster transfers; t
 Caveat: dataflow A on `_s9p0` runs at 304.8 GB/s against 348.5 on `_s8` with the same kernel (gather wait 810 vs 760
 cycles per batch): the ninth vector core costs the memory side in the model; to be checked with option B's variant
 (eight Spatz on cores 1-8, plain core 0).
+
+## Step 5e — the owner's DMA engine: two-leg iDMA model (`step5_dataflow_b/*dma2_*`, pulp 6e76f7e; in progress)
+The user relaxed the model's source-conflict rule as a microarchitectural matter. The back-end now has two legs:
+transfers are forwarded in issue order, the read legs run ahead (read and write AXI bursts in separate queues; a
+backend as a source is empty when no read burst is pending), the write leg keeps the transfers' data in order (a
+backend pushes a chunk only when its transfer is the oldest with data pending, with a wake-up when the queue
+advances). A first version deadlocked (a correct hold on the partial's TCDM read line, never re-armed): found with
+the blocked-path trace messages and the converter's `--state` dump, fixed. Every run is now watched by a progress
+watchdog (`scratchpad/watchdog_sims.sh` through the Monitor tool) and capped by `SSW_TIMEOUT`.
+
+| 4x4, 3D, full, control-core kernel | step 5d (serialising model) | step 1 (acks don't block) | two legs |
+|---|---|---|---|
+| iid, 16 requesters | 441.3 GB/s | 451.9 | 445.8 |
+| convoy, 16 requesters | 247.4 | 250.9 | 251.0 |
+| iid with markers | 437.8 | 436.0 | 432.7 |
+| one / four requesters | 187.6 / 373.6 | 187.6 / 373.5 | 187.6 / 378.0 |
+
+No gain: the write serialisation was not what cut the gather stream. On the busiest owner (`timeline_dma2_*`,
+`timeline_summary_dma2_*.txt`, `perfetto_dma2_*.json.gz`) the gaps in the gather stream are still 18.4 us (18.1):
+a remote pull issued ahead of channel rows holds the rows' data in the in-order reorder buffer of the read leg for
+its ~450 ns round trip (one AXI id), twice per job, and the ring drains at job boundaries because the next job's
+first descriptor needs its list. The out-of-order-retirement variant (`_o1`, points `o1_*`) deadlocks in the
+model's tagged data path with mixed traffic (one- requester point passes; four- and sixteen-requester points freeze
+with three transfers outstanding per cluster): not pursued further tonight. Open: early take of the next job (the
+ring drain, software), the second engine for cluster-to-cluster traffic (option D), or a repaired out-of-order
+read leg; knowledge-base note `DISCUSSION_2026-11-11_step5e-plan-owner-dma.md`.
