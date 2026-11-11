@@ -392,11 +392,28 @@
    ]
   },
   {
+   "title": "Status: a stage timeline for Perfetto, and what it says bounds dataflow B",
+   "bullets": [
+    "## Tool: kernel stage markers (one posted store to a new cluster register per event, compiled in with `trace_stages=1`) + the RedMule / iDMA per-event lines → `perfetto_stages.py` → Chrome JSON for ui.perfetto.dev and a static Gantt; one process per cluster, tracks: requester role, owner job, every Spatz core, RedMule, gather DMA, cluster-to-cluster DMA. Marker cost 3 % (1 requester) to 8 % (16)",
+    "## 16 requesters, iid, 8-Spatz cluster, dataflow B (window 99 µs): every owner is in jobs 69–94 % of the window back to back; the per-job fixed parts are **32–41 %** of it (prologue 20–22 %, partial return 6–16 %, pull 3–6 %) — visible as idle gaps between the descriptor groups on the DMA track",
+    [
+     "steady-state phases: gather wait 14–16 %, softmax 10–15 %, back GEMM 8–12 %; engines: gather DMA busy 35–53 %, RedMule 18–27 %, each Spatz core ~12 % — the compute phases are no longer the limiter",
+     "merges 1.3 %, mid-window (a requester's own result is ready long before its owner work ends); owner imbalance max/mean 1.16; four clusters run out of jobs 8–20 µs early",
+     "dataflow A on the same cluster (window 94 µs): each requester waits for rows 42–55 % of the window, gather DMA busy 79–97 %: memory/NoC-bound"
+    ],
+    "## Next lever, quantified: hide the per-job gap (prefetch the next job's list, Q and first batch; return the partial under the next job's start) → up to ~30 % of the window; then the imbalance (16 %)"
+   ]
+  },
+  {
+   "title": "Status: timeline of dataflow B, 16 requesters (busiest owner and all clusters)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_b_3d_qiid_full.png"
+  },
+  {
    "title": "Next step",
    "bullets": [
     "## Step 5 and 5b done: on the 4d cluster B beats A only in the convoy case; with one Spatz core per head and FPU fp16 bookkeeping B reaches its channel bound and beats A on both query models (iid 368 vs 348–356, convoy 228 vs 158–173)",
     [
-     "Next levers for B: prefetch the next job's list, Q and first batch (the ~1,300-cycle prologue is 33–40 % of the busiest owner at 16 jobs), work stealing from the hot owner in the convoy case, a streaming softmax unit (411 of 634 cycles per batch)",
+     "Next levers for B, now measured on the timeline: hide the per-job gap (prefetch the next job's list, Q and first batch; partial return under the next job's start) = up to ~30 % of the window; then the owner imbalance (16 %); a streaming softmax unit no longer first",
      "8x8 on the 8-Spatz cluster: B should now pull ahead of A (558 vs 550 at 4 Spatz), since its owners were kernel-bound with two-batch jobs"
     ],
     "## Step 6 — indexer stage, exact-merge baseline",
@@ -571,6 +588,14 @@
     "Busiest owner's cycles per 128-row batch after the first (one requester) on the three kernels/clusters, against the channel's 585; rows read per second with 16 requesters for A and B on the 4- and 8-Spatz clusters"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5b_summary.png"
+  },
+  {
+   "title": "Backup: timeline of dataflow B, one requester (the merge waits for the busiest owner)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_b_single.png"
+  },
+  {
+   "title": "Backup: timeline of dataflow A, 16 requesters (waiting for rows half of the time)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_a_3d_qiid_full.png"
   }
  ]
 }
