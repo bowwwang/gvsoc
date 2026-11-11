@@ -157,6 +157,15 @@ def stage_points(stage):
         big = {'rh': 128, 'rw': 8, 'rp': 0}
         pts.append((big, point('step5/pq_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
         pts.append((big, point('step5/pq_b_3d_topic_full/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
+    elif stage == 'step5b':
+        # eight Spatz cores (one head each) and hardware fp16 bookkeeping: dataflow B towards its channel bound;
+        # the hw16_* points run the new kernel on the 4-Spatz cluster to separate the two effects
+        big = {'rh': 128, 'rw': 8, 'rp': 0}; s8 = dict(big, spatz=8)
+        pts.append((s8, point('step5/s8_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B')))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((s8, point(f'step5/s8_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
+            pts.append((s8, point(f'step5/s8_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3')))
+            pts.append((big, point(f'step5/hw16_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B')))
     elif stage == 'step5m8':
         # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters
         # (the owners pull Q with the list, so the 64 partial slots and the 3-slot ring fit the 384 KB TCDM)
@@ -270,7 +279,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5m8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5m8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--only', nargs='*')
