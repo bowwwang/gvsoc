@@ -196,3 +196,27 @@ against the channel's 585 (softmax phase 721 -> 514 -> 411), so the 8-Spatz owne
 memory-bound at 16 requesters (steady batch 601-624). B is now ahead of A on both query models; what separates
 it from its channel bound (~730 iid) is the per-job fixed cost (prologue ~1,300 + return ~410-750, 33-40 % of
 the busiest owner at 16 jobs). Knowledge base note `DISCUSSION_2026-11-11_step5b-plan-eight-spatz.md`.
+
+## Step 5c — per-job prefetch in dataflow B (`step5_dataflow_b/*pre_*`, stage `step5pre`, in progress)
+The owner takes the next job (mailbox, list and Q pulls, Q^T, first two descriptors) during the current job's last
+batches and returns the partial without waiting; one global batch stream keeps the 3-slot ring full across jobs
+(kernel `ssw_dataflow_b.h`, SDK a8ddc59). The 16-requester runs first deadlocked on an iDMA model defect (pulp
+a11f5d9: a transfer parked behind a source conflict was forwarded over the current one, losing its remaining bursts;
+only kernels that issue DMAs behind an in-flight write reach it). Results on the fixed model, 4x4, 3D, full, 8-Spatz
+cluster, all passing the reference check (`results/results.csv` rows `step5/pre_*`):
+
+| point | step 5b | prefetch | busiest owner per batch (5b -> prefetch) |
+|---|---|---|---|
+| iid, 16 requesters | 368.5 GB/s | 388.8 GB/s (+5.5 %) | 1,018 -> 952 cycles |
+| convoy (topic), 16 requesters | 228.3 GB/s | 224.8 GB/s (-1.5 %) | 788 -> 828 cycles |
+| one requester | 183 GB/s | 165 GB/s | 791 -> 941 cycles |
+
+Timeline (`timeline_pre_s8_b_3d_qiid_full.png`, `timeline_summary_pre_s8_b_3d_qiid_full.txt`,
+`perfetto_pre_s8_b_3d_qiid_full.json.gz` vs the step-5b `timeline_s8_b_3d_qiid_full.*`): the per-job fixed parts fell
+from 2.22 to 0.55 us per job (prologue 21 % -> 1.4 % of the window, return 8-15 % -> 2.9 %, gather wait 15 % -> 2.5 %),
+but the busiest owner's steady batch period rose from 605 to 930 ns: the job management (Q pull wait ~325 ns, Q^T on
+core 0's vector unit ~330 ns, descriptor issue and bookkeeping ~100 ns per batch with the spills of the larger loop)
+now runs on core 0 inside the batch loop, and the eight softmax cores wait for it at the barriers. Hidden from the DMA
+latency, not from the critical path. Next lever (proposed, not implemented): core 0 control-only with softmax on cores
+1-8 (the 8-Spatz variant already builds nine cores, core 8 plain and idle) and Q^T on the transpose engine, so that the
+job management runs beside the softmax instead of before it.
