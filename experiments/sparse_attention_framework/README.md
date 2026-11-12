@@ -250,7 +250,7 @@ Caveat: dataflow A on `_s9p0` runs at 304.8 GB/s against 348.5 on `_s8` with the
 cycles per batch): the ninth vector core costs the memory side in the model; to be checked with option B's variant
 (eight Spatz on cores 1-8, plain core 0).
 
-## Step 5e — the owner's DMA engine: two-leg iDMA model (`step5_dataflow_b/*dma2_*`, pulp 6e76f7e; in progress)
+## Step 5e — the owner's DMA engine: two-leg iDMA model and a second engine (`step5_dataflow_b/*dma2_*` two legs, `*d2_*` second engine; pulp 6e76f7e, 5a0f986)
 The user relaxed the model's source-conflict rule as a microarchitectural matter. The back-end now has two legs:
 transfers are forwarded in issue order, the read legs run ahead (read and write AXI bursts in separate queues; a
 backend as a source is empty when no read burst is pending), the write leg keeps the transfers' data in order (a
@@ -275,3 +275,35 @@ model's tagged data path with mixed traffic (one- requester point passes; four- 
 with three transfers outstanding per cluster): not pursued further tonight. Open: early take of the next job (the
 ring drain, software), the second engine for cluster-to-cluster traffic (option D), or a repaired out-of-order
 read leg; knowledge-base note `DISCUSSION_2026-11-11_step5e-plan-owner-dma.md`.
+
+**Option D, a second DMA engine for the cluster-to-cluster traffic (2026-11-12; variant `_d2` = `variant_arch(dma2=1)`,
+arch attribute `idma_c2c_enable` -> `ARCH_IDMA_C2C_ENABLE`, stage `step5d2`, points `d2_*`; pulp 5a0f986, SDK 3af8b38).**
+Model: a second `SnitchDma` instance `idma2` per cluster (plain copies only, no gather port), on the same TCDM arbiter and
+NoC router; driven by the same xDMA instructions with funct7 bit 6 set (`dmsrc2`, `dmdst2`, `dmstr2`, `dmrep2`, `dmcpyi2`,
+`dmstati2`), which the offload decoder routes to `idma2` and clears. Runtime `bare_dma2_*` / `flex_dma2_async_1d`. Kernel:
+headers, list and Q pulls and partial returns on engine 2 with their own sequence counter (`tx2`), gather descriptors on
+engine 1; the window waits both. Converter track `iDMA2 c2c`. All five points pass the reference check.
+
+| 4x4, 3D, full, control-core kernel | step 5d | two legs | two legs + second engine (`_d2`) |
+|---|---|---|---|
+| iid, 16 requesters | 441.3 GB/s | 445.8 | **477.4** (+8.2 % vs 5d, +7.1 % vs two legs) |
+| convoy, 16 requesters | 247.4 | 251.0 | **258.3** (+4.4 %, +2.9 %) |
+| iid with markers | 437.8 | 432.7 | **458.2** (+4.7 %, +5.9 %) |
+| one / four requesters | 187.6 / 373.6 | 187.6 / 378.0 | 188.1 / 373.1 (no change, as expected: latency-bound) |
+
+Busiest owner (cluster 9, markers run; `timeline_d2_s9_b_3d_qiid_full.png`, `timeline_summary_d2_*.txt`,
+`perfetto_d2_*.json.gz`): window 75.8 -> 71.6 us; engine 1 now carries gathers only (73 % of the window, 52.0 us),
+engine 2 the cluster-to-cluster transfers (19 %, 13.9 us). Off the gather queue the transfers themselves got faster:
+pull list 466 -> 294 ns, pull Q 474 -> 350, partial return 870 -> 470; core 0's gather wait 99 -> 64 ns per batch;
+the batch period 681 -> 672 ns, which is the K+V stream of a 64-row batch (~660 ns), so the batch chain and the
+gather stream are at parity. The gaps in the gather stream fell only from 18.4 to 15.6 us (22 % of the window),
+and at every remaining gap the descriptor ring is *empty* (nothing queued, nothing streaming): the engine is starved
+by core 0's descriptor issue, not held by the reorder buffer any more. By cause: 7.1 us in three gaps of 1.9-3.3 us
+after short jobs (one batch, three batches plus the owner's own merge on core 0, no rows), where the next job's take
+and open (list + Q pull ~0.9 us, Q^T 0.34 us, first descriptor) cannot hide under the current job; 4.2 us in five
+gaps of 0.6-1.2 us at jobs whose last batch is small (4-20 rows); 3.0 us in seven gaps of 0.3-0.5 us during the
+`open next job (Q^T)` slice; 1.3 us in seven ~200 ns gaps at the first batch of a job. Owner imbalance 1.14 (max 67.3,
+mean 59.2 us of jobs); clusters 12-15 idle for the last 6-14 us. Next lever is software: issue the next job's
+descriptors from its list before Q^T (the descriptors need the list only), take two jobs ahead (three contexts) so a
+short job does not expose the take, and move the owner's own merge off core 0; closing the 15.6 us would put this
+owner at ~56 us (~580 GB/s on the chip), after which the imbalance is the bound.
