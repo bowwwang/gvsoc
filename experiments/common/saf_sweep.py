@@ -201,6 +201,15 @@ def stage_points(stage):
         for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
             pts.append((s9o1, point(f'step5/o1_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4)))
         pts.append((s9o1, point('step5/o1_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
+    elif stage == 'step5d2':
+        # step 5e option D: a second DMA engine per cluster for cluster-to-cluster traffic (variant _d2: idma2, the pulls
+        # and returns of dataflow B on it with their own sequence numbers), control-core kernel otherwise unchanged
+        s9d2 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1}
+        pts.append((s9d2, point('step5/d2_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
+        pts.append((s9d2, point('step5/d2_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((s9d2, point(f'step5/d2_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4)))
+        pts.append((s9d2, point('step5/d2_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1)))
     elif stage == 'step5m8':
         # the 8x8 mesh: 64 clusters, 64 stacked channels, the 32 queries of the trace on the first 32 clusters
         # (the owners pull Q with the list, so the 64 partial slots and the 3-slot ring fit the 384 KB TCDM)
@@ -323,7 +332,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5m8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
