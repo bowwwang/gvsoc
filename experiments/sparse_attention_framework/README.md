@@ -345,3 +345,41 @@ engine (64 K rows then 64 V rows per batch, 333 ns each = 49 GB/s, the engine's 
 188-242 ns on eight cores, V^T.P^T 123 ns, all under the stream; 64 batches in 46.6 us, gather 92 % of the window: A
 alone is bound by its one DMA port. B: 16 owners stream their own channel in parallel, 11 us.
 
+## Step 5g — K/V split descriptors, and a race in the control-core design found and fixed (stage `step5ks`, SDK bd71f55 + 097fdaf, 2026-11-13)
+**The observation** (the user, on `perfetto_d2_s9_b_single.json`): the K rows of batch 0 stream at +592..942 ns but the first
+K.Q^T starts at +1,422. A batch was one descriptor ([K rows | V rows], one in-order sequence number), so K.Q^T waited for the
+V rows too. **The split** (kernel cfg `kv_split=1`): two descriptors per batch with their own sequence numbers; K.Q^T from the
+K rows alone; V -> V^T started by the control core once the V rows are there (checked before the barrier, waited under the
+back GEMM only if missing); the back GEMM waits for the transpose; stage 16 `V wait`; the converter pairs two descriptors per
+gather wait. Three placements were measured on one requester (`perfetto_ks{1,2,}_s9_b_single.json`): v1 put the V wait, the
+V^T start and the second issue under the back GEMM (batch +44 ns), v2 before the barrier (a blocking V wait costs ~200 ns per
+job start), v3 checks once and defers: the first K.Q^T 323 ns earlier, prologue −240 ns, batch +11 ns.
+
+**The race.** The split kernel passed every run with trace markers and failed the reference check without them (O off by 4–9 %,
+m and l exact, per head). A five-minute reproducer (`ks_s9_b_3d_qiid_r4`, no markers) and a bisect (`kv_split` 2–6: V^T
+deferred, issue under the back GEMM, both, a P^T readback drain, the transpose never under the back GEMM) all failed, so
+neither the placement nor store visibility (the model copies a vector store at issue and stalls scalar loads behind pending
+stores). Root cause: at the end of its softmax each core rescaled its head's column of O (`O *= e`, the online-softmax factor,
+a strided load-multiply-store) while the RedMule's back GEMM of the previous batch may still accumulate into O; the step-5d
+design overlaps softmax(g+1) with back(g), so the two were only apart by timing (the baseline kernel's timing kept them apart,
+the markers restored it). **Fix** (`SSW_O_BY_CONTROL`, on for every control-core B kernel): the softmax cores record e per head,
+the control core applies the rescale after the P^T barrier and before the back trigger (stage 17 `O rescale`). A RedMule-side
+variant (in-place O^T += O^T·diag(e−1), `o_rescale_rm=1`) fails the reference check in the model and is parked.
+
+**Numbers with the fix** (4x4, 3D, full, all pass; the pre-fix runs are kept as `t0_prefix`):
+
+| | one descriptor per batch (step 5e kernel) | K/V split (v3) |
+|---|---|---|
+| iid, 16 requesters | 462.4 GB/s (477.4 with the race in place) | 457.2 |
+| convoy, 16 requesters | 257.9 (258.3) | 262.3 |
+| iid with markers | 438.7 (458.2) | 435.9 |
+| four requesters, no markers | – | 386.4 (373.1 with markers, pre-fix) |
+| one requester, markers | 185.0 (188.1 pre-fix) | 183.9 (191.6 pre-fix) |
+
+The rescale costs 127 ns in every batch of the busiest owner (some head's maximum moves in almost every 64-key batch) but
+overlaps the next K.Q^T: its batch period grew 672 -> 693 ns and its gaps 15.6 -> 18.2 us (`timeline_d2fix_*`,
+`timeline_ksfix_*`). The split is a wash at 16 requesters, as predicted in step 5e: the holes in the gather stream are core 0's
+job slices, not the first GEMM. Kernel of record: split + control-core rescale. Headline at 4x4 with it: **457 GB/s iid (1.21x A on
+the same settings), 262 convoy (1.57x A)**. Every control-core number of steps 5d–5f was measured with the race in place.
+Next: step 5h, a cluster-wide scoreboard (knowledge-base plan note `DISCUSSION_2026-11-13_step5h-plan-scoreboard.md`).
+

@@ -1,0 +1,377 @@
+{
+ "template": "/scratch2/bowwang/knowledge-base/notes/general/assets/pulp-deck/pulp_template.pptx",
+ "output": "../qs3d_2026_11_13_biweekly.pptx",
+ "footer": "QuantSparse 3D - Bowen Wang, Chi Zhang",
+ "title": {
+  "text": "QuantSparse3D 2026-11-13 Bi-weekly",
+  "subtitle": "Integrated Systems Laboratory (ETH Zürich)",
+  "people": [
+   [
+    "Bowen Wang",
+    "bowwang@iis.ee.ethz.ch"
+   ],
+   [
+    "Chi Zhang",
+    "chizhang@iis.ee.ethz.ch"
+   ],
+   [],
+   [
+    "Luca Benini",
+    "lbenini@iis.ee.ethz.ch"
+   ]
+  ]
+ },
+ "agenda": {
+  "bullets": [
+   "**Progress Update**",
+   [
+    "Dataflow B, steps 5c–5e: per-job prefetch, core 0 as the control core, the owner's DMA engine (two-leg model, second engine): 368 → 477 GB/s",
+    "Step 5f: A vs B on the same cluster settings at 4x4 and 8x8, per-channel used/available heatmaps, single-requester Perfetto traces",
+    "Step 5g: the K/V split (why the first GEMM waited), a race in the control-core design found and fixed, re-measured numbers",
+    "The control core is the bound: the sync/event unit as a cluster scoreboard (step 5h proposal)"
+   ],
+   "**Timeline**",
+   "**Discussion**"
+  ],
+  "timeline": {
+   "start": "2025-02",
+   "end": "2027-02",
+   "month": 21,
+   "phases": [
+    {
+     "name": "Literature Review",
+     "from": "2025-02",
+     "to": "2025-04",
+     "color": "#d9d9d9"
+    },
+    {
+     "name": "WP1",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#c6e2ea",
+     "done_until": "2026-06",
+     "done_color": "#c6e2ea"
+    },
+    {
+     "name": "WP2",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#d7dcc0"
+    },
+    {
+     "name": "WP3",
+     "from": "2026-06",
+     "to": "2027-02",
+     "color": "#e8a6a6"
+    }
+   ]
+  }
+ },
+ "slides": [
+  {
+   "title": "Recap: dataflow B at the start of the fortnight (2026-11-07)",
+   "left": [
+    {
+     "heading": "Where we were"
+    },
+    {
+     "bullets": [
+      "Dataflow B (the owner of the rows computes): 16 owners stream their own 3D channel, the requester merges 16 partials",
+      "Step 5b: eight Spatz cores + fp16 on the FPU → B **368 GB/s** iid (A 356), convoy 228 (A 158–173); the busiest owner's batch at the channel's pace",
+      "Timeline finding: the busiest owner's window = back-to-back jobs; **per-job fixed parts 32–41 %** (prologue, return, pull), gather wait 15 %, softmax 12 %",
+      "Lever: hide the per-job gap (prefetch the next job's list, Q, first batch)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_b_3d_qiid_full.png",
+    "caption": "Busiest owner, 16 requesters iid, step 5b (full size in the backup)"
+   },
+   "left_width": 4.6
+  },
+  {
+   "title": "Result: steps 5c–5d, per-job prefetch and core 0 as the control core",
+   "left": [
+    {
+     "heading": "Step 5c, prefetch (SDK a8ddc59)"
+    },
+    {
+     "bullets": [
+      "Two job contexts, one global batch stream, in-order DMA sequence numbers; partial returned without waiting",
+      "388.8 GB/s (+5.5 %): the fixed parts fell 2.22 → 0.55 us per job, but the batch period rose 605 → 930 ns: the job management ran on core 0 **inside the batch loop** while the softmax cores waited at the barriers"
+     ]
+    },
+    {
+     "heading": "Step 5d, the control core (SDK 7784db0, variant _s9p0)"
+    },
+    {
+     "bullets": [
+      "Core 0 runs no softmax (cores 1–8 do, one head each); K.Q^T triggered first; the S^T barrier right after the V^T.P^T trigger so softmax(g+1) runs under back(g); next-job state machine in slices under the back GEMM; S^T pre-zeroed, P^T double-buffered",
+      "{green|441.3 GB/s} iid (+20 %), convoy 247.4 (+8 %); one requester 191.5",
+      "The busiest owner is now bound by its **one DMA engine**: gathers 71 % + cluster-to-cluster pulls/returns 25 % of its window"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_cc_s9_b_3d_qiid_full.png",
+    "caption": "Busiest owner after step 5d: one engine carries gathers and cluster-to-cluster transfers"
+   },
+   "left_width": 5.0
+  },
+  {
+   "title": "Result: step 5e, the owner's DMA engine — two-leg model, then a second engine",
+   "left": [
+    {
+     "heading": "Two-leg iDMA back-end (pulp 6e76f7e)"
+    },
+    {
+     "bullets": [
+      "The user relaxed the model's source-conflict rule as a microarchitectural matter: reads run ahead, the write leg keeps the data order",
+      "445.8 / 251.0 GB/s: **no gain** — the 18 us of gaps in the gather stream were the in-order reorder buffer (a remote pull ahead of channel rows) and the ring draining at job boundaries"
+     ]
+    },
+    {
+     "heading": "Second engine for cluster-to-cluster traffic (pulp 5a0f986, variant _d2)"
+    },
+    {
+     "bullets": [
+      "`idma2` per cluster, xDMA commands with funct7 bit 6 routed by the offload decoder; headers, pulls and returns on engine 2 with their own sequence numbers",
+      "{green|477.4 GB/s} iid (+8 %), convoy 258.3 (+4 %); pulls and returns ~40 % faster off the gather queue",
+      "Gaps 18.4 → 15.6 us and **at every remaining gap the ring is empty**: the engine is starved by core 0's descriptor issue (short jobs 7.1 us, small last batches 4.2, the Q^T open slice 3.0, first batches 1.3)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_d2_s9_b_3d_qiid_full.png",
+    "caption": "Busiest owner with the second engine (iDMA2 c2c track)"
+   },
+   "left_width": 5.0
+  },
+  {
+   "title": "Result: step 5f, A vs B on the same cluster settings (4x4, 3D, full attention)",
+   "left": [
+    {
+     "heading": "Same settings: nine Spatz cores, no plain core, second engine, two-leg iDMA"
+    },
+    {
+     "bullets": [
+      "Earlier A numbers came from other clusters and model versions (A 304.8 on _s9p0 with the serialising back-end, 378.7 with the two legs); same model and cluster now",
+      "## 16 requesters, GB/s (B / A)",
+      "iid: **457.2 vs 378.7 → 1.21x**; convoy: **262.3 vs 166.6 → 1.57x** (kernel of record, with the race fix); one requester: 184 vs 45 (4.1x)",
+      "## What bounds them",
+      "A: latency-bound (rows in flight / 1.1–1.3 us round trip), compute 40 %; B: its busiest owner at parity between channel stream (660 ns/batch) and control chain (672), plus core 0's gaps",
+      "Neither is link-bound (hottest mesh link 25 of 64 GB/s for A; B moves 0.07 mesh bytes per useful byte); no channel saturated"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2.png",
+    "caption": "Per-channel used/available (full size in the backup)"
+   },
+   "left_width": 5.0
+  },
+  {
+   "title": "Result: step 5f, per-channel used/available bandwidth (the new standing metric)",
+   "bullets": [
+    "One cell per cluster's stacked channel (id = y·4 + x); **top: used/available over the chip window**, bottom: over the channel's own active span (first to last data); available = 57.6 GB/s per channel (memspec peak); fixed 0..1 scale",
+    "iid: A keeps every channel at 0.33–0.50 for 93–98 % of its window; B (with the fix) at ~0.4–0.6, the heaviest owner active ~92 %, the lightest ~70 %",
+    "Convoy: owner 15 holds 21.7k rows (16.6 %); A drains it at 0.48 (requesters queue: latency 2,973 ns), **B at ~0.74 over ~96 % of its window** while the other owners idle most of it: both hot-channel-bound, B drains it 1.57x faster because its rows never leave it",
+    "B's channels reach only ~0.69 while active because the owner's stream has gaps (core 0's issue timing); while a descriptor streams the channel runs at 0.85, the ~80 % of the L32 = 4 gather study"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2.png"
+  },
+  {
+   "title": "Result: step 5f, the 8x8 mesh (64 clusters, 32 requesters, same settings)",
+   "left": [
+    {
+     "heading": "One requester"
+    },
+    {
+     "bullets": [
+      "A **44.7 GB/s** (46.9 us, = 4x4): bound by its own DMA port (49 GB/s)",
+      "B **115.0** (18.1 us; 4x4: 188): the query's rows land on 44 of 64 owners, one owner with 12.4 us of rows sets the window; 64 partials converge on one requester (0.97 us each)"
+     ]
+    },
+    {
+     "heading": "32 requesters"
+    },
+    {
+     "bullets": [
+      "Convoy A: 278.9 GB/s (step-5 cluster 266.6); the hot owner (27k rows, 5.9x mean) drained at 29 GB/s as at 4x4",
+      "iid A, iid B, convoy B stopped to focus on the dataflow first (3 h cap; the result phase alone is ~75 min of wall at 64 clusters); the B kernel needs a three-slot ring at 64 owners (12 KB over the TCDM)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_b_single_8x8.png",
+    "caption": "8x8, one requester, dataflow B: owner jobs (blue), the requester on cluster 0"
+   },
+   "left_width": 5.2
+  },
+  {
+   "title": "Status: single-requester Perfetto traces on both meshes (the verification deliverable)",
+   "left": [
+    {
+     "heading": "Files (plain JSON, ui.perfetto.dev)"
+    },
+    {
+     "bullets": [
+      "`perfetto_x8_a_single_4x4.json`, `perfetto_d2_s9_b_single.json`, `perfetto_x8_a_single_8x8.json`, `perfetto_x8_b_single_8x8.json`; one process per cluster, tracks = control core, RedMule, gather engine (+ queue), second engine, softmax cores; slices nest job > stage"
+     ]
+    },
+    {
+     "heading": "What they show"
+    },
+    {
+     "bullets": [
+      "A: one continuous K-rows / V-rows stream on the requester's engine, 333 ns per 64-row descriptor (49 GB/s), K.Q^T, softmax on eight cores and V^T.P^T all under it; identical on 4x4 and 8x8",
+      "B: 16 (4x4) or 44 (8x8) owners streaming their own channel in parallel; each owner's job = prologue 1.5 us + batches of ~670 ns; the merge waits for the heaviest owner"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_a_single_4x4.png",
+    "caption": "One requester, dataflow A, 4x4"
+   },
+   "left_width": 5.0
+  },
+  {
+   "title": "Result: step 5g, the K/V split — why the first GEMM of a job waited",
+   "left": [
+    {
+     "heading": "The observation (the user, on the one-requester trace)"
+    },
+    {
+     "bullets": [
+      "K rows of batch 0 stream at +592..942 ns, the first K.Q^T starts at +1,422: one descriptor carries [K rows | V rows] and one in-order sequence number, so K.Q^T waited for the V rows too (350 ns) + ~130 ns of trigger"
+     ]
+    },
+    {
+     "heading": "The split (kernel cfg kv_split, SDK bd71f55)"
+    },
+    {
+     "bullets": [
+      "Two descriptors per batch with their own sequence numbers; K.Q^T from the K rows alone; V → V^T started once the V rows are there (checked before the barrier, waited under the back GEMM only if missing); the back GEMM waits for the transpose",
+      "v1 put the V wait, V^T start and second issue on core 0's chain under the back GEMM (+44 ns per batch, gain eaten); v2 moved them before the barrier (blocking V wait: −200 ns per job start); **v3** checks once and defers",
+      "One requester: first K.Q^T 323 ns earlier, prologue −240 ns, batch +11 ns (second issue): **191.6 vs 188.1 GB/s**; four requesters 395.3 vs 373.1 (markers on)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks_s9_b_single.png",
+    "caption": "One requester, split kernel v3: K rows, V rows as separate descriptors, \"V wait\" slices"
+   },
+   "left_width": 5.2
+  },
+  {
+   "title": "Status: step 5g, a race in the control-core design found and fixed",
+   "left": [
+    {
+     "heading": "Symptom"
+    },
+    {
+     "bullets": [
+      "The split kernel **fails the reference check without trace markers** (O off by 4–9 %, m and l exact, heads whose maximum rose late), passes with them; 5-min reproducer on four requesters",
+      "Bisect: every placement fails (V^T deferred, issue under the back GEMM, transpose never under the back GEMM, P^T readback drain): not my scheduling, not visibility (the model copies a vector store at issue and stalls scalar loads behind pending stores)"
+     ]
+    },
+    {
+     "heading": "Root cause and fix (SDK 097fdaf)"
+    },
+    {
+     "bullets": [
+      "At the end of its softmax each core rescaled its head's column of O ({red|O *= e}, the online-softmax factor) while the RedMule's back GEMM of the previous batch may still accumulate into O; step 5d overlaps softmax(g+1) with back(g), so the two were only apart by timing",
+      "Now the softmax cores record e per head and **the control core applies the rescale between its back wait and the next back trigger** (stage \"O rescale\"); four requesters without markers: O within 0.2 %",
+      "Cost: 128 ns per batch on core 0's chain (one requester 191.6 → 183.9); every control-core number of steps 5d–5f was measured with the race in place → {blue|re-measured with the fix: see the next slide}"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks1_s9_b_single.png",
+    "caption": "One requester, split v1: the longer \"back GEMM\" slices on core 0"
+   },
+   "left_width": 5.4
+  },
+  {
+   "title": "Result: step 5g, the 16-requester numbers with the race fix",
+   "bullets": [
+    "With the race fix (all points pass the reference check): one-descriptor kernel **iid 462.4** (477.4 with the race in place, −3 %), convoy 257.9 (258.3), markers 438.7 (458.2); split kernel **iid 457.2**, **convoy 262.3**, markers 435.9; four requesters without markers 386.4 (373.1 before)",
+    "The rescale costs 127 ns in every batch of the busiest owner but overlaps the next K.Q^T: batch period 672 → 693 ns, gaps 15.6 → 18.2 us; the split is a wash at 16 requesters (−1 % iid, +2 % convoy), as predicted: the holes are core 0's job slices, not the first GEMM",
+    "{green|Kernel of record}: split + control-core rescale (the dataflow is now correct by construction and makes sense at a job start); the 4x4 headline with it is **457 GB/s iid (1.21x A), 262 convoy (1.57x A)**"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13.png"
+  },
+  {
+   "title": "Status: the control core is the bound — the sync/event unit as a cluster scoreboard",
+   "left": [
+    {
+     "heading": "What the traces say"
+    },
+    {
+     "bullets": [
+      "Every per-batch step on core 0 is a wait-then-start hop between units: DMA(K) → K.Q^T; K.Q^T → softmax; softmax → O rescale → V^T.P^T; DMA(V) → V^T; back GEMM → ring slot → next descriptor; per job: header → list → descriptors, Q → Q^T → first K.Q^T, last batch → partial",
+      "The gather engine starves whenever core 0 is in a long slice (22 % of the busiest owner's window); the split gained little because its hops landed on the same chain; the race fix costs 128 ns per batch there"
+     ]
+    },
+    {
+     "heading": "The TeraNoC sync/event unit (study note 2026-11-12), revisited"
+    },
+    {
+     "bullets": [
+      "As built it wakes cores (DMA retired, engine done, barrier, core raise) — subset wake-ups, sleep instead of polling, the control split over three cores each on its own event",
+      "For units to chain themselves it needs **start-on-event in the engines' trigger registers** (DMA, RedMule, transpose) and a completion counter for the softmax cores; open: a cross-tile raise for header and partial",
+      "{green|Step 5h proposal}: (1) the unit as built + control split over three cores + wfi, against today's owner timeline; (2) start-on-event engines. Plan note first."
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_d2_s9_b_3d_qiid_full.png",
+    "caption": "Busiest owner, 16 requesters: the gaps in the gather stream sit where core 0 is busy"
+   },
+   "left_width": 5.6
+  },
+  {
+   "title": "Next step",
+   "bullets": [
+    "**Step 5g close-out**: the K/V split and the O-rescale fix as the kernel of record; re-measured 4x4 numbers in the README and the KB; the cheaper RedMule-side rescale (in-place O^T += O^T·diag(e−1)) if it measures better",
+    "**Step 5h plan note**: the sync/event unit in the SoftHier model (per-tile unit, RAISE/SUBSCRIBE, EVT_DMA/ENGINE), the control split over three cores with wfi; then start-on-event engines; measure on the one-, four- and 16-requester points",
+    "**8x8 completion** once the kernel is settled: iid A/B and convoy B under an 8 h cap, the 8x8 heatmap",
+    "**Open question** kept from the last meeting: serve many queries per row stream on the hot owner in the convoy case (B only)"
+   ]
+  },
+  {
+   "title": "Backup: dataflow B progression at 4x4, 16 requesters (A on the same settings dashed)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13.png",
+   "caption": "GB/s of rows read over the chip window; 5e and earlier measured with the race in place, the last two with the fix"
+  },
+  {
+   "title": "Backup: step 5e, where the busiest owner's stream stops (16 requesters iid, second engine)",
+   "bullets": [
+    "Gaps > 400 ns in cluster 9's gather stream, with core 0's activity: 598 ns (open next job, Q^T), 1,232 (take + open, 3-batch job), 2,026 (end of a 6-batch job, the next has 1 batch: partial return, take, prologue, pull), 3,255 (next job 3 batches), 1,862 (next job no rows), seven of 400–820 ns (open slice or small last batch)",
+    "The engine streams a 64-row descriptor in ~335 ns (49 GB/s = 0.85 of the channel); the batch chain is 672 ns; the ring is filled just in time, never ahead, so any late issue is a hole in the stream"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_d2_s9_b_3d_qiid_full.png"
+  },
+  {
+   "title": "Backup: per-channel used/available, 4x4 same settings",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2.png",
+   "caption": "Top: over the chip window (text: used GB/s, rows); bottom: over the channel's own active span (text: active fraction); available 57.6 GB/s per channel"
+  },
+  {
+   "title": "Backup: step 5d busiest owner (16 requesters iid)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_cc_s9_b_3d_qiid_full.png"
+  },
+  {
+   "title": "Backup: one requester, dataflow A (4x4): bound by its own DMA port",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_a_single_4x4.png"
+  },
+  {
+   "title": "Backup: one requester, dataflow B (8x8): 44 owners, one with 12.4 us of rows",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_b_single_8x8.png"
+  },
+  {
+   "title": "Backup: one requester, dataflow B, split kernel v3 (4x4)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks_s9_b_single.png"
+  }
+ ]
+}

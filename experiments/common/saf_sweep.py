@@ -244,6 +244,12 @@ def stage_points(stage):
         pts.append((s9d2, point('step5/ks_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
         pts.append((s9d2, point('step5/ks_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
         pts.append((s9d2, point('step5/ks_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1)))   # no markers: the reference-check failure of 2026-11-13 shows only without them
+        # the O rescale as an in-place RedMule GEMM (o_rescale_rm=1) instead of core 0's strided vector multiply
+        pts.append((s9d2, point('step5/ksr_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, o_rescale_rm=1, trace_stages=1)))
+        pts.append((s9d2, point('step5/ksr_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, o_rescale_rm=1)))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((s9d2, point(f'step5/ksr_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, o_rescale_rm=1)))
+        pts.append((s9d2, point('step5/ksr_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, o_rescale_rm=1, trace_stages=1)))
         for lvl in (2, 3, 4, 5, 6):                                       # 6 = the transpose never under the back GEMM (front wait covers it)                                          # bisect of the failure: 2 = V^T always deferred, 3 = issue under the back GEMM, 4 = both, 5 = level 1 + P^T readback drain on the softmax cores
             pts.append((s9d2, point(f'step5/ks{lvl}_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=lvl)))
         for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
