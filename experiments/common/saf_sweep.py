@@ -224,15 +224,31 @@ def stage_points(stage):
         pts.append((s9d2, point('step5/d2_pf_s9_a_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1)))
         for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
             pts.append((s9d2, point(f'step5/d2_s9_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3')))
+        # ring-depth sensitivity of B at 4x4 (the 8x8 B kernel must use three slots, see the m8d2 points)
+        pts.append((s9d2, point('step5/nd3_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=3, trace_stages=1)))
+        pts.append((s9d2, point('step5/nd3_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=3)))
         s8 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 8}                   # the ninth-core sensitivity of A, one requester
         pts.append((s8, point('step5/pf_s8_a_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1)))
         m8d2 = dict(s9d2, mesh=8)                                       # the 8x8 mesh: 64 clusters and channels, 32 requesters
+        # B at 64 owners: the 64 partial slots (135 KB) plus the four-slot ring overflow the 384 KB TCDM by 12 KB -> three-slot ring
         pts.append((m8d2, point('step5/m8d2_pf_s9_a_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, ctx_mult=64)))
-        pts.append((m8d2, point('step5/m8d2_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1, ctx_mult=64)))
+        pts.append((m8d2, point('step5/m8d2_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=3, trace_stages=1, ctx_mult=64)))
         for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
             pts.append((m8d2, point(f'step5/m8d2_s9_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', ctx_mult=64)))
-            pts.append((m8d2, point(f'step5/m8d2_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=4, ctx_mult=64)))
-        pts.append((m8d2, point('step5/m8d2_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1, ctx_mult=64)))
+            pts.append((m8d2, point(f'step5/m8d2_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=3, ctx_mult=64)))
+        pts.append((m8d2, point('step5/m8d2_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=3, trace_stages=1, ctx_mult=64)))
+    elif stage == 'step5ks':
+        # step 5g (2026-11-13): K/V split descriptors in dataflow B (K.Q^T from the K rows alone, V -> V^T once the V rows
+        # land), control-core kernel with the second engine (variant _s9p0_d2), four-slot ring
+        s9d2 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1}
+        pts.append((s9d2, point('step5/ks_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
+        pts.append((s9d2, point('step5/ks_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
+        pts.append((s9d2, point('step5/ks_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1)))   # no markers: the reference-check failure of 2026-11-13 shows only without them
+        for lvl in (2, 3, 4, 5, 6):                                       # 6 = the transpose never under the back GEMM (front wait covers it)                                          # bisect of the failure: 2 = V^T always deferred, 3 = issue under the back GEMM, 4 = both, 5 = level 1 + P^T readback drain on the softmax cores
+            pts.append((s9d2, point(f'step5/ks{lvl}_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=lvl)))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((s9d2, point(f'step5/ks_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1)))
+        pts.append((s9d2, point('step5/ks_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
     else:
         raise ValueError(stage)
     return pts
@@ -348,7 +364,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
