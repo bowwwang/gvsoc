@@ -307,3 +307,41 @@ mean 59.2 us of jobs); clusters 12-15 idle for the last 6-14 us. Next lever is s
 descriptors from its list before Q^T (the descriptors need the list only), take two jobs ahead (three contexts) so a
 short job does not expose the take, and move the owner's own merge off core 0; closing the 15.6 us would put this
 owner at ~56 us (~580 GB/s on the chip), after which the imbalance is the bound.
+
+## Step 5f — A and B on the same cluster settings, 4x4 and 8x8, channel maps, single-requester traces (stage `step5x8`, 2026-11-13)
+The step-5e comparison mixed clusters and model versions: A was quoted from the 8-Spatz cluster `_s8` on the step-5b
+iDMA model (348.5 iid / 173.1 convoy), B from `_s9p0_d2` on the two-leg model. Here both run on `_s9p0_d2` (nine Spatz
+cores, no plain core, second DMA engine, the two-leg iDMA model) with the same traces. A's kernel is unchanged (it uses
+cores 0-7 for the softmax on either cluster and does not touch the second engine). Points `d2_*_a_*` (4x4) and
+`m8d2_*` (8x8, `variant_arch(mesh=8, spatz=9, plain=0, dma2=1)` = `_m8_s9p0_d2`, 32 requesters, `ctx_mult=64`).
+
+**4x4, 3D, full attention, 16 requesters, same settings:**
+
+| | A | B | B / A |
+|---|---|---|---|
+| iid queries | 378.7 GB/s (window 89 us) | 477.4 (70 us) | 1.26 |
+| topic convoy | 166.6 (201 us) | 258.3 (130 us) | 1.55 |
+| one requester, markers | 45.0 (46.6 us for 8,192 rows) | 188.1 (11 us) | 4.2 |
+
+A's iid figure moved with the iDMA model: 304.8 on `_s9p0` with the serialising back-end (step 5d), 378.7 on `_s9p0_d2`
+with the two-leg back-end; so the step-5e statement "B 1.37x A" compared across models and overstated B's lead on iid
+(same model, same cluster: 1.26x) while the convoy ratio grew (1.55x). A run of A on `_s9p0` with the current model
+(no second engine) is queued after the 8x8 phase to separate the model effect from the ninth core.
+
+**Per-channel load maps** (`channels_4x4_s9p0_d2.png`, plotter `experiments/common/plot_saf_channels.py`; top row: rows x
+bytes / chip window per channel on the fixed 0..64 GB/s scale, bottom row: the span of the channel's own activity /
+chip window; the same trace gives A and B the same rows per channel). iid: rows 6.6k-10.0k per channel (owner 9 the
+heaviest, 1.22x the mean). A keeps all 16 channels at 19-29 GB/s for 93-98 % of its window (every requester's
+position-ordered list visits every channel throughout); B runs them at 24-36.5 GB/s, the heaviest owner for 92 % of the
+window and the lightest for 69 %. Convoy: 21.7k rows on owner 15 (16.6 % of all), under 2k on owners 3, 5, 12. A drains
+the hot channel at 27.5 GB/s for 90 % of its window (requesters queue there: latency 2,973 ns, queue depth 5.4), B at
+42.7 GB/s for 96 % of its window, i.e. ~44 GB/s while active = the owner's channel-and-compute parity rate of step 5e,
+with the other owners idle for 44-82 % of the window. In the convoy both dataflows are bound by the hot channel; B
+drains it 1.55x faster because the rows do not leave it.
+
+**Single-requester traces** (`perfetto_x8_a_single_4x4.json.gz`, `timeline_x8_a_single_4x4.png`, summary txt; B:
+`perfetto_d2_s9_b_single.json.gz`, `timeline_cc_s9_b_single.png`). A: one continuous gather stream on the requester's
+engine (64 K rows then 64 V rows per batch, 333 ns each = 49 GB/s, the engine's port rate), K.Q^T 215 ns, softmax
+188-242 ns on eight cores, V^T.P^T 123 ns, all under the stream; 64 batches in 46.6 us, gather 92 % of the window: A
+alone is bound by its one DMA port. B: 16 owners stream their own channel in parallel, 11 us.
+

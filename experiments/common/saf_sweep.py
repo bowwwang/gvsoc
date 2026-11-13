@@ -217,6 +217,22 @@ def stage_points(stage):
         for qtag, trace in (('topic', 'T1024k_rl64_s1'), ('qiid', 'T1024k_rl64_qrl1_s1')):
             pts.append((m8, point(f'step5/m8_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', ctx_mult=64)))
             pts.append((m8, point(f'step5/m8_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', ctx_mult=64)))
+    elif stage == 'step5x8':
+        # step 5f (2026-11-13): A and B on the SAME cluster settings (nine Spatz cores, no plain core, second DMA engine,
+        # variant _s9p0_d2) at 4x4 and 8x8; single-requester points with markers on both meshes for the Perfetto check
+        s9d2 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1}
+        pts.append((s9d2, point('step5/d2_pf_s9_a_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1)))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((s9d2, point(f'step5/d2_s9_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3')))
+        s8 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 8}                   # the ninth-core sensitivity of A, one requester
+        pts.append((s8, point('step5/pf_s8_a_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1)))
+        m8d2 = dict(s9d2, mesh=8)                                       # the 8x8 mesh: 64 clusters and channels, 32 requesters
+        pts.append((m8d2, point('step5/m8d2_pf_s9_a_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, ctx_mult=64)))
+        pts.append((m8d2, point('step5/m8d2_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1, ctx_mult=64)))
+        for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
+            pts.append((m8d2, point(f'step5/m8d2_s9_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', ctx_mult=64)))
+            pts.append((m8d2, point(f'step5/m8d2_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=4, ctx_mult=64)))
+        pts.append((m8d2, point('step5/m8d2_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=4, trace_stages=1, ctx_mult=64)))
     else:
         raise ValueError(stage)
     return pts
@@ -226,7 +242,7 @@ def run_stage(stage, args):
     env = dict(os.environ, SOFTHIER_DATA_NOC='floonoc_v2')
     pts = stage_points(stage)
     if args.only:
-        pts = [(v, p) for v, p in pts if any(s in p['name'] for s in args.only)]
+        pts = [(v, p) for v, p in pts if any(s == p['name'].split('/')[1] or s == p['name'] for s in args.only)]   # exact point names (a substring match once launched the 8x8 points with the 4x4 set, 2026-11-13)
     groups = {}
     for v, p in pts:
         name, path = X8.variant_arch(**v)
@@ -332,7 +348,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')

@@ -1,0 +1,7 @@
+chip window 46.6 us; per cluster, % of the window:
+ cl jobs  job% fixed%  pull   pro   ret gwait% softmx% backG% poll% merge% RedMule% gather%  c2c% A query%
+  0    0   0.0    0.0   0.0   0.0   0.0    6.2    29.7   20.6   0.0    0.0     46.3    91.6   0.0    100.0
+owner job time: max 0.0 us, mean 0.0 us, min 0.0 us -> imbalance max/mean 0.00
+fixed per job (pull+prologue+return): mean 0.00 us
+wrote soft_hier_sdk/implementation/build/sparse_sweep/saf/rxy_m0n0_f2_ni64_o0_rh128w8p0_s9p0_d2/lsa/step5/d2_pf_s9_a_single/t0/hw-gather/perfetto.json | 1113 slices: {'iDMA gather': 128, 'iDMA gather queue 1': 13, 'iDMA gather queue 0': 10, 'RedMule': 128, 'requester A (core 0)': 322, 'softmax core 5': 64, 'softmax core 4': 64, 'softmax core 2': 64, 'softmax core 3': 64, 'softmax core 1': 64, 'softmax core 7': 64, 'softmax core 6': 64, 'softmax core 0': 64}
+wrote soft_hier_sdk/implementation/build/sparse_sweep/saf/rxy_m0n0_f2_ni64_o0_rh128w8p0_s9p0_d2/lsa/step5/d2_pf_s9_a_single/t0/hw-gather/perfetto_timeline.png
