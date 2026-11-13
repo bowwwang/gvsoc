@@ -28,7 +28,7 @@
     "Dataflow B, steps 5c–5e: per-job prefetch, core 0 as the control core, the owner's DMA engine (two-leg model, second engine): 368 → 477 GB/s",
     "Step 5f: A vs B on the same cluster settings at 4x4 and 8x8, per-channel used/available heatmaps, single-requester Perfetto traces",
     "Step 5g: the K/V split (why the first GEMM waited), a race in the control-core design found and fixed, re-measured numbers",
-    "The control core is the bound: the sync/event unit as a cluster scoreboard (step 5h proposal)"
+    "Step 5h: the cluster-wide scoreboard built and measured — start-on-event engines, core 0 does no per-batch work: 457 → 535 GB/s iid (1.41x A), 262 → 276 convoy; four model/kernel defects on the way"
    ],
    "**Timeline**",
    "**Discussion**"
@@ -302,40 +302,83 @@
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13.png"
   },
   {
-   "title": "Status: the control core is the bound — the sync/event unit as a cluster scoreboard",
+   "title": "Result: step 5h, the cluster-wide scoreboard — what was built",
    "left": [
     {
-     "heading": "What the traces say"
+     "heading": "The unit (per cluster, model `scoreboard.cpp`, arch `scoreboard_enable`)"
     },
     {
      "bullets": [
-      "Every per-batch step on core 0 is a wait-then-start hop between units: DMA(K) → K.Q^T; K.Q^T → softmax; softmax → O rescale → V^T.P^T; DMA(V) → V^T; back GEMM → ring slot → next descriptor; per job: header → list → descriptors, Q → Q^T → first K.Q^T, last batch → partial",
-      "The gather engine starves whenever core 0 is in a long slice (22 % of the busiest owner's window); the split gained little because its hops landed on the same chain; the race fix costs 128 ns per batch there"
+      "Eight monotonic counters: DMA1 / DMA2 transfers retired, RedMule ops, transposes (pulsed by the engines), softmax bumps and batch-table entries (software stores)",
+      "Per core: three (counter ≥ threshold) conditions and a blocking WAIT read, answered when they hold (sleep, no polling); every counter change is broadcast to the engines",
+      "**Start-on-event engines**: RedMule and transpose hold command queues (staged config, three conditions, Y = 0 flag, tag, enqueue); the iDMA takes per-transfer conditions (`dmcnda`/`dmcndc`) and holds them in order without stalling the core"
      ]
     },
     {
-     "heading": "The TeraNoC sync/event unit (study note 2026-11-12), revisited"
+     "heading": "The kernel (`ssw_dataflow_b_sb.h`, cfg scoreboard=1)"
     },
     {
      "bullets": [
-      "As built it wakes cores (DMA retired, engine done, barrier, core raise) — subset wake-ups, sleep instead of polling, the control split over three cores each on its own event",
-      "For units to chain themselves it needs **start-on-event in the engines' trigger registers** (DMA, RedMule, transpose) and a completion counter for the softmax cores; open: a cross-tile raise for header and partial",
-      "{green|Step 5h proposal}: (1) the unit as built + control split over three cores + wfi, against today's owner timeline; (2) start-on-event engines. Plan note first."
+      "Core 0 opens a job and enqueues all of it in one burst: descriptors on the ring slot's previous back GEMM; K.Q^T on K landed + Q^T + softmax(g−2); V^T on V landed + back(g−2); V^T.P^T on softmax(g) + V^T; the return once the last back GEMM is counted",
+      "Softmax cores sleep on the counters, rescale O gated on back(g−1), count themselves in; {green|core 0 does no per-batch work}",
+      "Thresholds absolute (base at the window start); in-order RedMule queue; no cycle in the conditions"
      ]
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_d2_s9_b_3d_qiid_full.png",
-    "caption": "Busiest owner, 16 requesters: the gaps in the gather stream sit where core 0 is busy"
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_single.png",
+    "caption": "One requester: the busiest owner's gather stream is continuous; core 0's only slice is the open burst (olive)"
+   },
+   "left_width": 5.6
+  },
+  {
+   "title": "Result: step 5h, the 16-requester numbers (4x4, 3D, full attention, all pass)",
+   "bullets": [
+    "**iid 457 → 535 GB/s (+17 %, 1.41x A on the same settings)**, convoy 262 → 276 (+5 %, 1.65x A); four requesters 386 → 441 (+14 %); one requester 184 → 198; the trace markers now cost < 1 % (22 % before: core 0 was the chain)",
+    "Busiest owner: gather engine busy 84 % of the window (69 %); stream gaps 18.8 → 7.4 us (job boundaries 9.5 → 2.8, intra-job 9.4 → 4.6); descriptor interval 679 → 621 ns median (channel time of 64 rows ~580 ns)",
+    "{blue|What remains}: the job boundary (context guard + pull + first enqueue; an owner that is also a requester blocks core 0 ~1.5 us in its merge through the in-order RedMule queue), the open burst (~270 ns per batch of posted MMIO stores), engine 2 serialising pulls behind returns"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13b.png"
+  },
+  {
+   "title": "Result: step 5h, per-channel used/available (window and active span)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2_sb.png",
+   "caption": "Step-5g kernel vs scoreboard kernel. Over the window: iid max 0.71 / mean 0.58 (was 0.61 / 0.50), convoy 0.79 / 0.30 (0.75 / 0.28); over each channel's active span: iid 0.76 / 0.72 (0.66 / 0.62), convoy's hottest channel 0.82"
+  },
+  {
+   "title": "Status: step 5h, four defects found by the reference check and the traces",
+   "left": [
+    {
+     "heading": "Model (engine queues; the scoreboard itself was right first time)"
+    },
+    {
+     "bullets": [
+      "The enqueue captured the engines' **live** configuration registers, which a starting queued op overwrites → staging copies",
+      "The MMIO configuration stores still wrote the live registers, read during an op (tile addressing): a queued transpose started as 64x128 and finished as 4x128 at another address → MMIO registers are staging only, the immediate triggers load them"
+     ]
+    },
+    {
+     "heading": "Kernel"
+    },
+    {
+     "bullets": [
+      "The return conditioned at open on engine 2 held its in-order queue and the next job's pulls behind it: no job overlap, ~2 us idle per boundary → core 0's idle loop issues the return when the counter says so (per job, not per batch)",
+      "With core 0 a job ahead, take-job overwrote a context's list, Q and job record while the previous job still used them → the return went to the wrong requester (deadlock) → target captured at open, take-job refuses a context until its previous job drained",
+      "{red|Side lesson}: /scratch2 hit 100 % (482 GB of recordables and raw logs); five runs ran on without logs. By-products of finished runs are now deleted (`clean_saf_byproducts.sh`)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_3d_qiid_r4.png",
+    "caption": "Four requesters, busiest owner: jobs overlap again after the fixes; ~0.3 us per boundary left"
    },
    "left_width": 5.6
   },
   {
    "title": "Next step",
    "bullets": [
-    "**Step 5g close-out**: the K/V split and the O-rescale fix as the kernel of record; re-measured 4x4 numbers in the README and the KB; the cheaper RedMule-side rescale (in-place O^T += O^T·diag(e−1)) if it measures better",
-    "**Step 5h plan note**: the sync/event unit in the SoftHier model (per-tile unit, RAISE/SUBSCRIBE, EVT_DMA/ENGINE), the control split over three cores with wfi; then start-on-event engines; measure on the one-, four- and 16-requester points",
-    "**8x8 completion** once the kernel is settled: iid A/B and convoy B under an 8 h cap, the 8x8 heatmap",
+    "**Step 5h follow-ups**: a command block in TCDM instead of per-register enqueue stores (the open burst is 270 ns per batch); merge GEMMs bypassing the owner's queue; 8x8 with this kernel (iid A/B, convoy B under an 8 h cap, the 8x8 heatmap)",
+    "**Stage 3 of the scoreboard plan**: a cross-tile raise for headers and partials (the requester's merge polls today)",
     "**Open question** kept from the last meeting: serve many queries per row stream on the hot owner in the convoy case (B only)"
    ]
   },
@@ -372,6 +415,11 @@
   {
    "title": "Backup: one requester, dataflow B, split kernel v3 (4x4)",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks_s9_b_single.png"
+  },
+  {
+   "title": "Backup: step 5h, busiest owner at 16 requesters iid (cluster 9, 16 jobs)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_3d_qiid_full.png",
+   "caption": "Gather engine busy 84 % of the window; the 45 us hole is the owner's own merge (RedMule queue), the small ones the job boundaries"
   }
  ]
 }

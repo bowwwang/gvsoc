@@ -383,3 +383,83 @@ job slices, not the first GEMM. Kernel of record: split + control-core rescale. 
 the same settings), 262 convoy (1.57x A)**. Every control-core number of steps 5d–5f was measured with the race in place.
 Next: step 5h, a cluster-wide scoreboard (knowledge-base plan note `DISCUSSION_2026-11-13_step5h-plan-scoreboard.md`).
 
+
+## Step 5h — the cluster-wide scoreboard: the owner's units chain themselves (stage `step5sb`, variant `_sb`, 2026-11-13)
+**Why.** With the step-5g kernel the busiest owner's core 0 is saturated: every per-batch step is a wait-then-start hop on
+core 0 between units (DMA(K) → K.Q^T → softmax → O rescale → V^T.P^T; DMA(V) → V^T; back GEMM → ring slot → next descriptor),
+and the gather stream stops whenever core 0 is in a long slice (plan note `DISCUSSION_2026-11-13_step5h-plan-scoreboard.md`).
+**The unit** (`pulp/chips/soft_hier_old/scoreboard.{py,cpp}`, arch `scoreboard_enable`): eight monotonic counters per cluster
+(0 DMA transfers retired, 1 second-engine transfers retired, 2 RedMule ops done, 3 transposes done, 4–7 software: SM = softmax
+cores, +1 per core per batch; BT = batch-table entries), each engine pulsing its counter on completion; per-core condition
+registers (three (counter ≥ threshold) pairs) with a blocking WAIT read answered when they hold (a core sleeps, no polling);
+every counter change broadcast to the engines. **Start-on-event engines**: the RedMule and the transpose engine hold command
+queues (MMIO: staged M/N/K/X/W/Y, three conditions, a Y = 0 flag and a tag, an enqueue register) and start the head when its
+conditions hold; the iDMA front-end takes per-transfer conditions from two new xDMA instructions (`dmcnda` cond 0/1, `dmcndc`
+cond 2, engine-2 forms) and holds a conditioned transfer in an in-order queue without stalling the core.
+**The kernel** (`ssw_dataflow_b_sb.h`, cfg `scoreboard=1`): core 0 opens a job (waits for its list and Q, and for the context's
+previous partial to have left), enqueues Q^T, then in one burst every K and V descriptor (cond: the ring slot's previous back
+GEMM), K.Q^T (cond: K landed, Q^T done, softmax(g−2) left S^T; Y = 0), V^T (cond: V landed, back(g−2) left vt), V^T.P^T (cond:
+softmax(g) done, V^T done), the batch-table entry, and the partial return on engine 2 (cond: the last back GEMM). The softmax
+cores wait for the table entry, then for K.Q^T(g) and back(g−2) (P^T buffer free), run the softmax with the O rescale gated on
+back(g−1), write m/l of a job's last batch into the partial head, and count themselves in. Core 0 does no per-batch work; the
+requester's merge goes through the RedMule queue with one wait. Thresholds are absolute (counter base at the window start +
+the kernel's own count); the RedMule queue is in order and the conditions have no cycle (K(g) ← back(g−NDESC) ← softmax ←
+K.Q^T ← K).
+
+**Model defects found on the way** (all three in the engine queues, none in the scoreboard): (1) the enqueue captured the
+engines' live configuration registers, which a queued op overwrites when it starts between the core's config stores and its
+enqueue store → staging copies; (2) the MMIO configuration stores still wrote the live registers as well, and the engines read
+them during an op (tile addressing), so every running transpose and GEMM switched operands mid-way to the last enqueued
+command's (a queued transpose started as 64x128 at one address and finished as 4x128 at another) → the MMIO registers are
+staging only, the immediate MMIO triggers load them; (3) the harness log filter dropped the new trace lines. Plus two kernel
+mistakes: the scoreboard path had skipped the old kernel's window initialisation (the TCDM is not zeroed by the loader) and
+the global barrier before the sends, and the rescale gate lived in a plain static instead of the shared attention state.
+A third kernel change came from the four-requester timeline: the partial return, issued at open time on engine 2 conditioned
+on the job's last back GEMM, held the engine's in-order queue and with it the next job's list and Q pulls, so an owner's jobs
+did not overlap (~2 us of idle stream per job boundary; a monotonic per-engine counter encodes in-order retirement, so an
+out-of-order DMA queue is not the answer). Now core 0's idle loop issues the return as two unconditioned transfers once the
+RedMule counter reaches the job's last back GEMM (`ssw_b_flush_returns_sb`): per job, not per batch. That in turn exposed a
+fourth one: core 0 now runs a job ahead, and taking the next job on a context pulled its list and Q into the context's buffers
+and overwrote its job record while the previous job on that context still had held descriptors (they read the index list when
+released), a queued Q^T and an unissued return; the return went to the wrong requester, whose merge then waited forever (the
+in-order queue had hidden this by delaying the pulls). The return's target is now captured at open, and take-job refuses a
+context until its previous job's last descriptor and Q^T are retired (a non-blocking check; the header stays in the mailbox).
+
+**One requester** (`sb_pf_s9_b_single`, `timeline_sb_s9_b_single.png`, `perfetto_sb_s9_b_single.json`): passes the reference
+check at **200.9 GB/s** (step-5g kernel on the same hardware 186.7; the 4x4 single of record 183.9/185.0; +8 %). The busiest
+owner's gather stream is continuous from the first K descriptor to the last V descriptor (13 batches, 7.0 us, 59 GB/s = the
+stacked channel's peak); core 0's only work is the open burst (4 us for the 13 batches: ~270 ns per batch of posted MMIO
+stores for two descriptors, two GEMMs, one transpose and the table entry); the softmax cores sleep on the scoreboard ~75 % of
+the job. The converter (`perfetto_stages.py`) names the engine slices from the tags, adds a `transpose` track, synthetic job
+spans and the scoreboard waits (stage 18).
+
+**Numbers** (4x4, 3D, full attention; every point passes the reference check; `results.csv` rows `step5/sb_*`):
+
+| | step-5g kernel (control core, split + rescale fix) | step-5h kernel (scoreboard) | |
+|---|---|---|---|
+| iid, 16 requesters | 457.2 GB/s | **534.6** | +17 % (1.41x A on the same settings, 378.7) |
+| convoy, 16 requesters | 262.3 | **275.6** | +5 % (1.65x A, 166.6) |
+| iid, 16 requesters, with markers | 435.9 | 530.6 | the markers cost < 1 % now (22 % before) |
+| four requesters, no markers | 386.4 | 441.1 | +14 % |
+| four requesters, markers | 373.1 (pre-fix) | 443.1 | |
+| one requester, markers | 183.9 | 197.5 | +7 % (200.9 with the return conditioned at open) |
+
+**Where the time goes now** (`timeline_sb_s9_b_3d_qiid_full.png`, `timeline_summary_*.txt`, busiest owner = cluster 9, 16 jobs):
+the gather engine is busy 84 % of the window (69 % with the step-5g kernel); the gaps in its stream shrank from 18.8 us (9.5 us at
+seven job boundaries + 9.4 us inside jobs) to 7.4 us (2.8 us at three job boundaries + 4.6 us in ten intra-job gaps); the
+descriptor interval fell from 679 to 621 ns median (the pure channel time of 64 rows is ~580 ns). What remains: (1) the job
+boundary: the next job's pulls wait for the context's previous job to drain its descriptors, then the pull (~0.3 us) and the
+first enqueue — and when the owner is also a requester, its merge (through the RedMule queue, behind the owner's queued ops)
+blocks core 0 for ~1.5 us and no job is opened meanwhile (the 45 us hole on cluster 9); (2) the open burst itself: ~270 ns per
+batch of posted MMIO stores (two descriptors, two GEMMs with 13 stores each, a transpose, the table entry) — a job of 13 batches
+takes 3.5 us to enqueue, which is hidden only when the previous job is long enough; (3) engine 2 serialises the pulls behind
+the returns (its queue is in order; 46 % busy). Per-channel map `channels_4x4_s9p0_d2_sb.png` (used/available over the window:
+iid max 0.71 / mean 0.58 vs 0.61 / 0.50; over each channel's active span 0.76 / 0.72 vs 0.66 / 0.62; convoy 0.79 / 0.30 vs 0.75 /
+0.28, the hottest channel at 0.82 of its active span). Progression chart `step5_progress_2026_11_13b.png`.
+
+**Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
+one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
+engine in the plan (unbounded in the model; the busiest owner's queues never exceeded a job's worth), and the broadcast of
+counter changes to four engines. The kernel uses six counters and never more than three conditions per command.
+Next: shorten the open burst (a descriptor/command block the engines read from TCDM instead of per-register stores), let the
+merge GEMMs bypass the owner's queue (a second queue or a priority bit), and the 8x8 runs with this kernel.
