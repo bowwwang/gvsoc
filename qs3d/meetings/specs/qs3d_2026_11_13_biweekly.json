@@ -341,9 +341,14 @@
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13b.png"
   },
   {
-   "title": "Result: step 5h, per-channel used/available (window and active span)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2_sb.png",
-   "caption": "Step-5g kernel vs scoreboard kernel. Over the window: iid max 0.71 / mean 0.58 (was 0.61 / 0.50), convoy 0.79 / 0.30 (0.75 / 0.28); over each channel's active span: iid 0.76 / 0.72 (0.66 / 0.62), convoy's hottest channel 0.82"
+   "title": "Result: per-channel used/available WITHOUT the cluster scoreboard (stage 1: step-5g kernel)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_without_scoreboard.png",
+   "caption": "Variant _s9p0_d2, kernel cfg scoreboard=0 (core 0 as the control core, K/V split, rescale fix). iid 457 GB/s: over the window max 0.61 / mean 0.50, over the active span 0.66 / 0.62; convoy 262 GB/s: 0.75 / 0.28, active span 0.78 / 0.56"
+  },
+  {
+   "title": "Result: per-channel used/available WITH the cluster scoreboard (stage 2: step-5h kernel)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_with_scoreboard.png",
+   "caption": "Variant _s9p0_d2_sb, scoreboard=1 (start-on-event engines, core 0 does no per-batch work). iid 535 GB/s: over the window max 0.71 / mean 0.58, active span 0.76 / 0.72; convoy 276 GB/s: 0.79 / 0.30, active span 0.82 / 0.65. Same rows per channel, same fixed 0..1 scale"
   },
   {
    "title": "Status: step 5h, four defects found by the reference check and the traces",
@@ -420,6 +425,11 @@
    "title": "Backup: step 5h, busiest owner at 16 requesters iid (cluster 9, 16 jobs)",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_3d_qiid_full.png",
    "caption": "Gather engine busy 84 % of the window; the 45 us hole is the owner's own merge (RedMule queue), the small ones the job boundaries"
+  },
+  {
+   "title": "Backup: step 5h, per-channel used/available, both stages side by side",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2_sb.png",
+   "caption": "Step-5g kernel vs scoreboard kernel. Over the window: iid max 0.71 / mean 0.58 (was 0.61 / 0.50), convoy 0.79 / 0.30 (0.75 / 0.28); over each channel's active span: iid 0.76 / 0.72 (0.66 / 0.62), convoy's hottest channel 0.82"
   }
  ]
 }

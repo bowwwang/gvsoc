@@ -456,6 +456,12 @@ takes 3.5 us to enqueue, which is hidden only when the previous job is long enou
 the returns (its queue is in order; 46 % busy). Per-channel map `channels_4x4_s9p0_d2_sb.png` (used/available over the window:
 iid max 0.71 / mean 0.58 vs 0.61 / 0.50; over each channel's active span 0.76 / 0.72 vs 0.66 / 0.62; convoy 0.79 / 0.30 vs 0.75 /
 0.28, the hottest channel at 0.82 of its active span). Progression chart `step5_progress_2026_11_13b.png`.
+The two designs are kept as two stages for the design justification (user, 2026-11-14): the same two-panel map per stage,
+`channels_4x4_without_scoreboard.png` (step-5g kernel on the hardware without the unit, variant `_s9p0_d2`, kernel cfg
+`scoreboard=0`, points `ks_s9_b_3d_{qiid,topic}_full` of stage `step5ks`) and `channels_4x4_with_scoreboard.png` (variant
+`_s9p0_d2_sb`, `scoreboard=1`, points `sb_s9_b_3d_{qiid,topic}_full` of stage `step5sb`); both on the fixed 0..1 scale.
+Reproduce: `python3 experiments/common/saf_sweep.py step5ks --only ks_s9_b_3d_qiid_full ks_s9_b_3d_topic_full` and
+`... step5sb --only sb_s9_b_3d_qiid_full sb_s9_b_3d_topic_full`, then `plot_saf_channels.py --mesh 4 ... label=saf.json`.
 
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA

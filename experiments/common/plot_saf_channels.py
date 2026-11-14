@@ -68,8 +68,11 @@ def main():
             cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03); cb.ax.tick_params(labelsize=7)
             cb.set_label('used / available (0..1 fixed)', fontsize=7)
     peak = panels[0][1]['peak']
-    fig.suptitle((a.title + '\n' if a.title else '') + f'{N}x{N} mesh, one cell per cluster\'s stacked channel, available = {peak:.1f} GB/s per channel (memspec peak). '
-                 f'Top: used/available over the chip window (text: used GB/s, rows). Bottom: used/available over the channel\'s own active span (text: active fraction of the window).', fontsize=10)
+    import textwrap
+    width = max(60, 52 * P)                                            # wrap the title to the figure width (two panels are narrow)
+    sub = (f'{N}x{N} mesh, one cell per cluster\'s stacked channel, available = {peak:.1f} GB/s per channel (memspec peak). '
+           f'Top: used/available over the chip window (text: used GB/s, rows). Bottom: used/available over the channel\'s own active span (text: active fraction of the window).')
+    fig.suptitle((textwrap.fill(a.title, width) + '\n' if a.title else '') + textwrap.fill(sub, width), fontsize=10)
     fig.tight_layout(); fig.savefig(a.out, dpi=150); print('wrote', a.out)
 
 if __name__ == '__main__':
