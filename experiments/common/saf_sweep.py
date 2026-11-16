@@ -265,6 +265,7 @@ def stage_points(stage):
         s9d2sb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1}
         pts.append((s9d2sb, point('step5/sbh_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
         pts.append((s9d2sb, point('step5/sb_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1, trace_stages=1)))
+        pts.append((s9d2sb, point('step5/sb_pf2_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1, trace_stages=2)))   # fine core-0 breakdown (open burst per batch)
         pts.append((s9d2sb, point('step5/sb_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)))
         pts.append((s9d2sb, point('step5/sb_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1, trace_stages=1)))
         for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):

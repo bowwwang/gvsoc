@@ -513,6 +513,20 @@ these runs (same names). Fine breakdown of record: busiest owner job 8.63 us, 15
 store-marker run. Note the marker-free single is 191.9 GB/s, not the 184.0 measured with the store markers: the
 single-requester numbers of record carried a 4 % marker penalty until now.
 
+**Core 0 with the unit, at fine grain** (2026-11-16, `trace_stages=2` on the scoreboard kernel, point `sb_pf2_s9_b_single`,
+records `stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_with-scoreboard-core0-fine.*`; 199.4 GB/s, the same
+workload and settings as the no-scoreboard fine trace): the open burst is split per batch into `issue K rows`, `issue V
+rows`, `enqueue K.Q^T`, `enqueue V^T`, `enqueue V^T.P^T` and `publish batch`, with `reset context` and `enqueue Q^T` at the
+job start; the waits are the scoreboard model's own, now labelled by the counter they wait on (`scoreboard wait:
+DMA2>=2` = the list and Q pulls, `RedMule>=22` = the job's last back GEMM). Busiest owner (cluster 15, 11 batches, job 7.94 us):
+the burst takes 3.95 us (360 ns per batch: issue K / V rows 26 + 26 ns, enqueue K.Q^T 46, enqueue V^T 30, enqueue V^T.P^T 51,
+publish 16, and ~165 ns of condition arithmetic between them), preceded by the 0.52 us pull wait, the 116 ns context reset
+and the 25 ns Q^T enqueue, and followed by 3.82 us asleep on the scoreboard until the last back GEMM, then the 60 ns partial
+issue. Against the no-scoreboard kernel's 650 ns of work and glue per batch spread over the job, core 0 here spends 360 ns per
+batch up front and nothing afterwards; the stream (6.8 us, channel-bound) is the same in both. The per-enqueue cost is the
+posted-store count (13 stores for a RedMule command, 9 for a transpose, ~7 per descriptor): a command block in TCDM would
+cut the burst to roughly a third.
+
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
 engine in the plan (unbounded in the model; the busiest owner's queues never exceeded a job's worth), and the broadcast of
