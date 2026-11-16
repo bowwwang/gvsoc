@@ -243,6 +243,9 @@ def stage_points(stage):
         s9d2 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1}
         pts.append((s9d2, point('step5/ks_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
         pts.append((s9d2, point('step5/ks_pf_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=1)))
+        # trace_stages=2 (2026-11-16): the fine control-core breakdown (issue / prep / release / wait spans per batch)
+        pts.append((s9d2, point('step5/ks_pf2_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=2)))
+        pts.append((s9d2, point('step5/ks_pf2_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, trace_stages=2)))
         pts.append((s9d2, point('step5/ks_s9_b_3d_qiid_r4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', requesters=4, steps=4, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1)))   # no markers: the reference-check failure of 2026-11-13 shows only without them
         # the O rescale as an in-place RedMule GEMM (o_rescale_rm=1) instead of core 0's strided vector multiply
         pts.append((s9d2, point('step5/ksr_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, o_rescale_rm=1, trace_stages=1)))

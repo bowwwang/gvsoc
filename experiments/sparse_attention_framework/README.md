@@ -478,6 +478,25 @@ is identical, 6.82 us for 22 descriptors with no gap in either case: with one re
 core 0 of the old kernel, although busy the whole job (prologue 1.69 us, rescales 1.05 us, per-batch waits), was never the
 bottleneck. Core 0 with the unit: 3.8 us of enqueue stores, then 4.4 us asleep on the scoreboard.
 
+**Core 0 without the unit, at fine grain** (2026-11-16, kernel cfg `trace_stages=2`, point `ks_pf2_s9_b_single`; records
+`stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_without-scoreboard-core0-fine.*`): the coarse per-batch spans are
+replaced by work / wait spans with the job and batch they belong to (`pull list`, `pull Q`, `Q^T (open)`, `issue K rows`,
+`issue V rows`, `prep GEMM1`, `release softmax`, `wait softmax`, `O rescale`, `prep GEMM2`, `wait GEMM2`, `V^T trigger`,
+`zero S^T`, `issue partial`, `wait K rows`, `wait V rows`, `wait GEMM1`, `wait list+Q`), and the converter fills every
+remaining gap inside a job with `bookkeeping`. Busiest owner (cluster 15, 11 batches, job 10.08 us): O rescale 1.05 us (96 ns
+per batch), zero S^T 0.78 (65), V^T trigger 0.45 (41), prep GEMM2 0.36 (33), issue K / V rows 0.31 / 0.25 (28 / 23 each),
+prep GEMM1 0.31 (28), release softmax 0.16 (15), the per-job pull wait 0.49, Q^T 0.27 and the partial 0.18; the waits are small
+(K rows 26 ns, GEMM2 20, softmax 15, GEMM1 15 per batch: the ring keeps three descriptors ahead and the engines are never
+late), and `bookkeeping` is 3.70 us in 83 gaps (45 ns each). Steady-state batch, in order: zero S^T(g) 70 ns, wait GEMM2(g−2)
+22, loop top 78, wait K rows(g) 15, prep GEMM1(g) 22, V^T trigger(g) 29, issue K/V rows(g+2) 52, wait softmax(g−1) 15,
+O rescale(g−1) 84–138, wait GEMM1(g) 6, prep GEMM2(g−1) 31, release softmax(g) 14, plus ~280 ns of gaps.
+**The markers are not free at this grain**: 165.3 GB/s and a 12.7 us window against 184.0 and 11.4 us with the coarse set
+(−10 %); the busiest owner's job grew 8.84 -> 10.08 us for 290 marker stores, ~4 ns each on average and ~12 ns when
+back-to-back (each is a store to the cluster register over the narrow AXI), and most of the `bookkeeping` is that cost.
+In this single-requester case the overhead even flips the bottleneck: the batch period becomes 777 ns against the gather's
+620, whereas without markers core 0's 653 ns period only just trails the channel. The fine trace therefore shows what core 0
+does and in which order, with per-span durations that are right to ~10 ns; the budget of record stays the marker-free run.
+
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
 engine in the plan (unbounded in the model; the busiest owner's queues never exceeded a job's worth), and the broadcast of
