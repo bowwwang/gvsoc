@@ -494,8 +494,24 @@ O rescale(g−1) 84–138, wait GEMM1(g) 6, prep GEMM2(g−1) 31, release softma
 (−10 %); the busiest owner's job grew 8.84 -> 10.08 us for 290 marker stores, ~4 ns each on average and ~12 ns when
 back-to-back (each is a store to the cluster register over the narrow AXI), and most of the `bookkeeping` is that cost.
 In this single-requester case the overhead even flips the bottleneck: the batch period becomes 777 ns against the gather's
-620, whereas without markers core 0's 653 ns period only just trails the channel. The fine trace therefore shows what core 0
-does and in which order, with per-span durations that are right to ~10 ns; the budget of record stays the marker-free run.
+620, whereas without markers core 0's 653 ns period only just trails the channel. The fine trace therefore showed what core 0
+does and in which order, with per-span durations right to ~10 ns, but not the budget; the next paragraph removes the cost.
+
+**Zero-cost markers** (2026-11-16, `annot` instruction): a marker is now one instruction (custom-1 opcode, funct3 001,
+I-type: stage, track and begin/end in the immediate, the batch or query argument in a register), printed by the core model
+itself through its `annot` trace (`/chip/cluster_N/peM/annot`) with no bus transaction, and the ISS handler executes the
+following instruction in the same cycle, so the marker takes no cycle at all (`annot_exec` in
+`pulp/chips/soft_hier_old/snitch/xdma_legacy.cpp`; the legacy whole-word form is imm −2048; the store path stays under
+`FLEX_ANNOT_INSN 0`). Two dead ends on the way: building the marker word in software cost 6–8 instructions per marker (the
+compiler rebuilt the word and reloaded spilled values around each one), and giving the issue cycle back as a stall credit
+distorted the register-timestamp bookkeeping on cores that sleep on the scoreboard (the scoreboard single lost 2 %).
+Validation (same sources): no-scoreboard single without markers 191.9 GB/s / window 10.93 us, coarse markers 193.3 / 10.85,
+fine markers 191.0 / 10.98 (within ±0.7 %, code placement; the store markers cost 4 % and 12 %); scoreboard single with its
+coarse markers 202.7 / 10.35 against 202.6 / 10.35 with the store markers. The single-requester records are re-filed from
+these runs (same names). Fine breakdown of record: busiest owner job 8.63 us, 153 spans, `bookkeeping` 2.1 us in 33 gaps
+(64 ns each: the loop top and the descriptor-ring prelude, no marker cost left), span means within ~10 ns of the
+store-marker run. Note the marker-free single is 191.9 GB/s, not the 184.0 measured with the store markers: the
+single-requester numbers of record carried a 4 % marker penalty until now.
 
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
