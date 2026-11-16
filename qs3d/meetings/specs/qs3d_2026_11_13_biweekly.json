@@ -84,7 +84,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_b_3d_qiid_full.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5b_gantt_4x4-3D_MulticastQuery_uniform_16req-eight-cores.png",
     "caption": "Busiest owner, 16 requesters iid, step 5b (full size in the backup)"
    },
    "left_width": 4.6
@@ -113,7 +113,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_cc_s9_b_3d_qiid_full.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5d_gantt_4x4-3D_MulticastQuery_uniform_16req-control-core.png",
     "caption": "Busiest owner after step 5d: one engine carries gathers and cluster-to-cluster transfers"
    },
    "left_width": 5.0
@@ -142,7 +142,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_d2_s9_b_3d_qiid_full.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5e_gantt_4x4-3D_MulticastQuery_uniform_16req-second-engine.png",
     "caption": "Busiest owner with the second engine (iDMA2 c2c track)"
    },
    "left_width": 5.0
@@ -165,7 +165,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_heatmap_4x4-3D_both_uniform-convoy_16req-same-settings.png",
     "caption": "Per-channel used/available (full size in the backup)"
    },
    "left_width": 5.0
@@ -178,7 +178,7 @@
     "Convoy: owner 15 holds 21.7k rows (16.6 %); A drains it at 0.48 (requesters queue: latency 2,973 ns), **B at ~0.74 over ~96 % of its window** while the other owners idle most of it: both hot-channel-bound, B drains it 1.57x faster because its rows never leave it",
     "B's channels reach only ~0.69 while active because the owner's stream has gaps (core 0's issue timing); while a descriptor streams the channel runs at 0.85, the ~80 % of the L32 = 4 gather study"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_heatmap_4x4-3D_both_uniform-convoy_16req-same-settings.png"
   },
   {
    "title": "Result: step 5f, the 8x8 mesh (64 clusters, 32 requesters, same settings)",
@@ -203,7 +203,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_b_single_8x8.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_gantt_8x8-3D_MulticastQuery_single_same-settings.png",
     "caption": "8x8, one requester, dataflow B: owner jobs (blue), the requester on cluster 0"
    },
    "left_width": 5.2
@@ -216,7 +216,7 @@
     },
     {
      "bullets": [
-      "`perfetto_x8_a_single_4x4.json`, `perfetto_d2_s9_b_single.json`, `perfetto_x8_a_single_8x8.json`, `perfetto_x8_b_single_8x8.json`; one process per cluster, tracks = control core, RedMule, gather engine (+ queue), second engine, softmax cores; slices nest job > stage"
+      "`stage5f_trace_4x4-3D_SparseGather_single_same-settings.json`, `stage5e_trace_4x4-3D_MulticastQuery_single_second-engine.json`, `stage5f_trace_8x8-3D_SparseGather_single_same-settings.json`, `stage5f_trace_8x8-3D_MulticastQuery_single_same-settings.json`; one process per cluster, tracks = control core, RedMule, gather engine (+ queue), second engine, softmax cores; slices nest job > stage"
      ]
     },
     {
@@ -230,7 +230,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_a_single_4x4.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_gantt_4x4-3D_SparseGather_single_same-settings.png",
     "caption": "One requester, dataflow A, 4x4"
    },
    "left_width": 5.0
@@ -258,7 +258,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks_s9_b_single.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5g_gantt_4x4-3D_MulticastQuery_single_kv-split-v3.png",
     "caption": "One requester, split kernel v3: K rows, V rows as separate descriptors, \"V wait\" slices"
    },
    "left_width": 5.2
@@ -287,7 +287,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks1_s9_b_single.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5g_gantt_4x4-3D_MulticastQuery_single_kv-split-v1.png",
     "caption": "One requester, split v1: the longer \"back GEMM\" slices on core 0"
    },
    "left_width": 5.4
@@ -299,7 +299,7 @@
     "The rescale costs 127 ns in every batch of the busiest owner but overlaps the next K.Q^T: batch period 672 → 693 ns, gaps 15.6 → 18.2 us; the split is a wash at 16 requesters (−1 % iid, +2 % convoy), as predicted: the holes are core 0's job slices, not the first GEMM",
     "{green|Kernel of record}: split + control-core rescale (the dataflow is now correct by construction and makes sense at a job start); the 4x4 headline with it is **457 GB/s iid (1.21x A), 262 convoy (1.57x A)**"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5g_bar_4x4-3D_MulticastQuery_uniform-convoy_16req-progression.png"
   },
   {
    "title": "Result: step 5h, the cluster-wide scoreboard — what was built",
@@ -326,7 +326,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_single.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_scoreboard.png",
     "caption": "One requester: the busiest owner's gather stream is continuous; core 0's only slice is the open burst (olive)"
    },
    "left_width": 5.6
@@ -338,16 +338,16 @@
     "Busiest owner: gather engine busy 84 % of the window (69 %); stream gaps 18.8 → 7.4 us (job boundaries 9.5 → 2.8, intra-job 9.4 → 4.6); descriptor interval 679 → 621 ns median (channel time of 64 rows ~580 ns)",
     "{blue|What remains}: the job boundary (context guard + pull + first enqueue; an owner that is also a requester blocks core 0 ~1.5 us in its merge through the in-order RedMule queue), the open burst (~270 ns per batch of posted MMIO stores), engine 2 serialising pulls behind returns"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13b.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_bar_4x4-3D_MulticastQuery_uniform-convoy_16req-progression.png"
   },
   {
    "title": "Result: per-channel used/available WITHOUT the cluster scoreboard (stage 1: step-5g kernel)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_without_scoreboard.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-without-scoreboard.png",
    "caption": "Variant _s9p0_d2, kernel cfg scoreboard=0 (core 0 as the control core, K/V split, rescale fix). iid 457 GB/s: over the window max 0.61 / mean 0.50, over the active span 0.66 / 0.62; convoy 262 GB/s: 0.75 / 0.28, active span 0.78 / 0.56"
   },
   {
    "title": "Result: per-channel used/available WITH the cluster scoreboard (stage 2: step-5h kernel)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_with_scoreboard.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-with-scoreboard.png",
    "caption": "Variant _s9p0_d2_sb, scoreboard=1 (start-on-event engines, core 0 does no per-batch work). iid 535 GB/s: over the window max 0.71 / mean 0.58, active span 0.76 / 0.72; convoy 276 GB/s: 0.79 / 0.30, active span 0.82 / 0.65. Same rows per channel, same fixed 0..1 scale"
   },
   {
@@ -374,7 +374,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_3d_qiid_r4.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_uniform_4req-scoreboard.png",
     "caption": "Four requesters, busiest owner: jobs overlap again after the fixes; ~0.3 us per boundary left"
    },
    "left_width": 5.6
@@ -389,7 +389,7 @@
   },
   {
    "title": "Backup: dataflow B progression at 4x4, 16 requesters (A on the same settings dashed)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_progress_2026_11_13.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5g_bar_4x4-3D_MulticastQuery_uniform-convoy_16req-progression.png",
    "caption": "GB/s of rows read over the chip window; 5e and earlier measured with the race in place, the last two with the fix"
   },
   {
@@ -398,37 +398,37 @@
     "Gaps > 400 ns in cluster 9's gather stream, with core 0's activity: 598 ns (open next job, Q^T), 1,232 (take + open, 3-batch job), 2,026 (end of a 6-batch job, the next has 1 batch: partial return, take, prologue, pull), 3,255 (next job 3 batches), 1,862 (next job no rows), seven of 400–820 ns (open slice or small last batch)",
     "The engine streams a 64-row descriptor in ~335 ns (49 GB/s = 0.85 of the channel); the batch chain is 672 ns; the ring is filled just in time, never ahead, so any late issue is a hole in the stream"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_d2_s9_b_3d_qiid_full.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5e_gantt_4x4-3D_MulticastQuery_uniform_16req-second-engine.png"
   },
   {
    "title": "Backup: per-channel used/available, 4x4 same settings",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_heatmap_4x4-3D_both_uniform-convoy_16req-same-settings.png",
    "caption": "Top: over the chip window (text: used GB/s, rows); bottom: over the channel's own active span (text: active fraction); available 57.6 GB/s per channel"
   },
   {
    "title": "Backup: step 5d busiest owner (16 requesters iid)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_cc_s9_b_3d_qiid_full.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5d_gantt_4x4-3D_MulticastQuery_uniform_16req-control-core.png"
   },
   {
    "title": "Backup: one requester, dataflow A (4x4): bound by its own DMA port",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_a_single_4x4.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_gantt_4x4-3D_SparseGather_single_same-settings.png"
   },
   {
    "title": "Backup: one requester, dataflow B (8x8): 44 owners, one with 12.4 us of rows",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_x8_b_single_8x8.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5f_gantt_8x8-3D_MulticastQuery_single_same-settings.png"
   },
   {
    "title": "Backup: one requester, dataflow B, split kernel v3 (4x4)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_ks_s9_b_single.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5g_gantt_4x4-3D_MulticastQuery_single_kv-split-v3.png"
   },
   {
    "title": "Backup: step 5h, busiest owner at 16 requesters iid (cluster 9, 16 jobs)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_sb_s9_b_3d_qiid_full.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_uniform_16req-scoreboard.png",
    "caption": "Gather engine busy 84 % of the window; the 45 us hole is the owner's own merge (RedMule queue), the small ones the job boundaries"
   },
   {
    "title": "Backup: step 5h, per-channel used/available, both stages side by side",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/channels_4x4_s9p0_d2_sb.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-control-core-vs-scoreboard.png",
    "caption": "Step-5g kernel vs scoreboard kernel. Over the window: iid max 0.71 / mean 0.58 (was 0.61 / 0.50), convoy 0.79 / 0.30 (0.75 / 0.28); over each channel's active span: iid 0.76 / 0.72 (0.66 / 0.62), convoy's hottest channel 0.82"
   }
  ]

@@ -66,5 +66,5 @@ for a in ax:
     a.set_facecolor(SURF); a.grid(axis='y', color='#e7e6e2'); a.set_axisbelow(True)
     for sp in ('top', 'right'): a.spines[sp].set_visible(False)
 fig.suptitle('Step 5b: dataflow B pushed to its channel bound (one Spatz core per head, fp16 bookkeeping on the FPU); dataflow A unchanged', fontsize=11, color=TXT)
-out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step5_dataflow_b/step5b_summary.png')
+out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step5_dataflow_b/stage5b_bar_4x4-3D_both_uniform-convoy_16req-eight-cores.png')
 fig.savefig(out, dpi=140, facecolor=SURF); print('wrote', out)

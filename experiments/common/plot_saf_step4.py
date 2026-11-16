@@ -81,6 +81,6 @@ for a in ax:
     a.set_facecolor(SURF); a.grid(axis='y', color='#e7e6e2'); a.set_axisbelow(True)
     for sp in ('top', 'right'): a.spines[sp].set_visible(False)
 fig.suptitle('Step 4: attention arithmetic in the dataflow-A gather kernel (4x4, 8 query heads per KV head, d = 128, fp16; round-1 traces, top-k rows only)', fontsize=11, color=TXT)
-out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step4_compute/step4_summary.png')
+out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step4_compute/stage4_bar_4x4-2Dvs3D_SparseGather_uniform-convoy_16req-compute-charged.png')
 Path(out).parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(out, dpi=140, facecolor=SURF); print('wrote', out)

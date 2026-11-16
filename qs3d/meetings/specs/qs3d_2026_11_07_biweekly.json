@@ -191,7 +191,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step2_import/channel_timeline_vs_a2a.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step2_import/stage2_timeseries_4x4-3D_SparseGather_convoy-iidkeys_channels-vs-alltoall.png",
     "caption": "Per-channel read rate (2 µs bins, 0–52 GB/s): topic queries, iid keys, the earlier all-to-all"
    },
    "left_width": 4.6
@@ -220,7 +220,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_queries.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/stage3_timeseries_4x4-3D_SparseGather_convoy-vs-uniform_channels-seed1-seed2.png",
     "caption": "Topic queries, seed 1 and 2 (one channel streams, the others idle in turns) vs iid query topics (every channel busy)"
    },
    "left_width": 4.6
@@ -237,7 +237,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_window_ref.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/stage3_timeseries_4x4-3D_SparseGather_convoy_channels-topk-vs-window-vs-staggered.png",
     "caption": "Top-k only (round 1) vs with the window at its owner (round 0) vs staggered start"
    },
    "left_width": 5.2
@@ -248,7 +248,7 @@
     "**Decisions**: top-k only until the adaptive-serving step; lists sorted by position, staggered start; both query models and two seeds per stage; placement striped",
     "**Case for dataflow B**: run time = busiest owner's rows at 52 GB/s → 71 µs vs 136 for A with topic queries, 40 vs 81 with iid queries (~2x), before arithmetic and merge are charged and before 8x8"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/step3_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/stage3_bar_4x4-2Dvs3D_SparseGather_all_summary.png"
   },
   {
    "title": "Result: step 4, dataflow A with the attention arithmetic",
@@ -346,11 +346,11 @@
   },
   {
    "title": "Status: step 5, dataflow B — where the data moves",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_protocol_chip.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5_schematic_4x4-3D_MulticastQuery_any_protocol-chip.png"
   },
   {
    "title": "Status: step 5, dataflow B — the sequence and its costs",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_protocol_sequence.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5_schematic_4x4-3D_MulticastQuery_any_protocol-sequence-16req.png",
    "caption": "One (query, owner) pair at 16 requesters on 4x4. The owner's job is a prologue plus one pipelined 128-row batch after another; the requester merges once all 16 flags are set, between its own owner jobs."
   },
   {
@@ -406,7 +406,7 @@
   },
   {
    "title": "Status: timeline of dataflow B, 16 requesters (busiest owner and all clusters)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_b_3d_qiid_full.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5b_gantt_4x4-3D_MulticastQuery_uniform_16req-eight-cores.png"
   },
   {
    "title": "Next step",
@@ -470,12 +470,12 @@
   },
   {
    "title": "Backup: one requester vs 16, two vs four queries each",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/timeline_requesters.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/stage3_timeseries_4x4-3D_SparseGather_convoy_channels-1req-vs-16req.png",
    "caption": "A single requester drives its own link at 63 GB/s; 16 requesters queue at the owners"
   },
   {
    "title": "Backup: latency per owner and distance, topic queries",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/latency_3d_striped_rl64.png",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step3_measure/stage3_latency_4x4-3D_SparseGather_convoy_striped.png",
    "caption": "Requests to the busiest owner wait 2–3x longer and the wait grows with the requester's distance to it; to every other owner about 2.2 µs; alone, a request costs 0.45 µs"
   },
   {
@@ -521,35 +521,35 @@
    "bullets": [
     "Run time with and without the arithmetic, cycles per batch by engine, compute share of the window, rows read per second vs the gather-only twin (dashed: the 194 GB/s compute bound)"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4_compute/step4_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4_compute/stage4_bar_4x4-2Dvs3D_SparseGather_uniform-convoy_16req-compute-charged.png"
   },
   {
    "title": "Backup: step 4b, P0 kernel vs step 4 kernel per point",
    "bullets": [
     "Cycles per 128-row batch by engine (v1 left, v2 right), run time of the query set and rows read per second with the gather-only twin; dashed: the compute bounds 194 (v1) and 266 (v2)"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4b_kernel/step4b_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4b_kernel/stage4b_bar_4x4-2Dvs3D_SparseGather_uniform-convoy_16req-kernel-P0.png"
   },
   {
    "title": "Backup: step 4c, array shape",
    "bullets": [
     "Cycles per batch by engine (single requester) and rows read per second with 16 requesters for the v1 kernel, the P0 kernel and the Oᵀ form on 32x16, 64x16 and 64x8; dotted: the gather-only twins"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4c_array_shape/step4c_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4c_array_shape/stage4c_bar_4x4-3D_SparseGather_uniform-convoy_16req-array-shapes.png"
   },
   {
    "title": "Backup: step 4d, the compute-scaled cluster",
    "bullets": [
     "Cycles per batch by engine across kernels and arrays (single requester) and rows read per second with 16 requesters for the v1 kernel, the P0 kernel, the final cluster and the gather-only twins"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4d_final_cluster/step4d_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step4d_final_cluster/stage4d_bar_4x4-2Dvs3D_SparseGather_uniform-convoy_16req-scaled-cluster.png"
   },
   {
    "title": "Backup: step 5, dataflow B vs A",
    "bullets": [
     "One query with one requester (window split for B), rows read per second with 16 requesters against A and the gather-only twins, queries in flight, and the 8x8 mesh"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5_bar_4x4-2Dvs3D_both_uniform-convoy_16req.png"
   },
   {
    "title": "Backup: step 5 runs (4x4 unless stated; GB/s of rows read; A = step 4d on the same cluster)",
@@ -587,15 +587,15 @@
    "bullets": [
     "Busiest owner's cycles per 128-row batch after the first (one requester) on the three kernels/clusters, against the channel's 585; rows read per second with 16 requesters for A and B on the 4- and 8-Spatz clusters"
    ],
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/step5b_summary.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5b_bar_4x4-3D_both_uniform-convoy_16req-eight-cores.png"
   },
   {
    "title": "Backup: timeline of dataflow B, one requester (the merge waits for the busiest owner)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_b_single.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5b_gantt_4x4-3D_MulticastQuery_single_eight-cores.png"
   },
   {
    "title": "Backup: timeline of dataflow A, 16 requesters (waiting for rows half of the time)",
-   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/timeline_s8_a_3d_qiid_full.png"
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5b_gantt_4x4-3D_SparseGather_uniform_16req-eight-cores.png"
   }
  ]
 }

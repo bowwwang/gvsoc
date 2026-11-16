@@ -73,6 +73,6 @@ for a in ax:
     a.set_facecolor(SURF); a.grid(axis='y', color='#e7e6e2'); a.set_axisbelow(True)
     for sp in ('top', 'right'): a.spines[sp].set_visible(False)
 fig.suptitle('Step 4b: the P0 kernel (K.Q^T with keys as rows, softmax on four Spatz cores, no transposes) vs the step 4 kernel; 4x4, 8 heads per KV head, fp16, round-1 traces', fontsize=11, color=TXT)
-out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step4b_kernel/step4b_summary.png')
+out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step4b_kernel/stage4b_bar_4x4-2Dvs3D_SparseGather_uniform-convoy_16req-kernel-P0.png')
 Path(out).parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(out, dpi=140, facecolor=SURF); print('wrote', out)

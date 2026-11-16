@@ -29,9 +29,25 @@ VARIANTS = [   # round 1: top-k rows only (sink + window outside the benchmark),
 ]
 
 rows = {r['point']: r for r in csv.DictReader((ROOT / 'results/results.csv').open())}
+LATENCY_FILES = {
+    "2d_single_requester": "stage3_latency_4x4-2D_SparseGather_single_striped.json",
+    "2d_striped_rl1": "stage3_latency_4x4-2D_SparseGather_iidkeys_striped.json",
+    "2d_striped_rl64": "stage3_latency_4x4-2D_SparseGather_convoy_striped.json",
+    "2d_striped_rl64_qiid": "stage3_latency_4x4-2D_SparseGather_uniform_striped.json",
+    "3d_chunked_rl64": "stage3_latency_4x4-3D_SparseGather_convoy_chunked.json",
+    "3d_four_per_requester": "stage3_latency_4x4-3D_SparseGather_convoy_striped-4queries-per-requester.json",
+    "3d_order_staggered": "stage3_latency_4x4-3D_SparseGather_convoy_striped-staggered-start.json",
+    "3d_single_requester": "stage3_latency_4x4-3D_SparseGather_single_striped.json",
+    "3d_striped_rl1": "stage3_latency_4x4-3D_SparseGather_iidkeys_striped.json",
+    "3d_striped_rl64": "stage3_latency_4x4-3D_SparseGather_convoy_striped.json",
+    "3d_striped_rl64_kv": "stage3_latency_4x4-3D_SparseGather_convoy_striped-kv-rows.json",
+    "3d_striped_rl64_qiid": "stage3_latency_4x4-3D_SparseGather_uniform_striped.json",
+    "3d_striped_rl64_seed2": "stage3_latency_4x4-3D_SparseGather_convoy_striped-seed2.json",
+    "3d_window_owner": "stage3_latency_4x4-3D_SparseGather_convoy_striped-window-at-owner.json"
+}
 lat = {}
 for _, _, stem in VARIANTS:
-    f = ROOT / 'step3_measure' / f'latency_{stem}.json'
+    f = ROOT / 'step3_measure' / LATENCY_FILES.get(stem, f'latency_{stem}.json')   # files renamed to the NAMING.md convention on 2026-11-16
     if f.exists():
         lat[stem] = json.loads(f.read_text())
 present = [v for v in VARIANTS if v[1] in rows]
@@ -73,5 +89,5 @@ for a in ax:
     a.set_facecolor(SURF); a.grid(axis='y', color='#e7e6e2'); a.set_axisbelow(True)
     for s in ('top', 'right'): a.spines[s].set_visible(False)
 fig.suptitle('Round 1 (top-k rows only): 4x4, 1 M-token traces, 32 queries over 16 requesters, lists sorted by position; busiest owner = channel with the most requests', fontsize=11, color=TXT)
-out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step3_measure/step3_summary.png')
+out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step3_measure/stage3_bar_4x4-2Dvs3D_SparseGather_all_summary.png')
 fig.savefig(out, dpi=140, facecolor=SURF); print('wrote', out)

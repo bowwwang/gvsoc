@@ -101,7 +101,7 @@ def draw_sequence(sq, fs=7.6, title=True):
 draw_sequence(sq)
 
 fig.suptitle('Step 5, dataflow B: the owner of the rows computes, the requester merges', fontsize=12, color=TXT)
-out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step5_dataflow_b/step5_protocol.png')
+out = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / 'step5_dataflow_b/stage5_schematic_any_MulticastQuery_any_protocol.png')
 fig.savefig(out, dpi=150, facecolor=SURF); print('wrote', out)
 # slide figures, drawn at the deck's picture box (8.75 x 4.0 in) so that the fonts render 1:1
 fig2 = plt.figure(figsize=(8.75, 4.0), facecolor=SURF); s2 = fig2.add_axes([0.0, 0.0, 1.0, 1.0])   # no layout engine: long labels must not shrink the axes
@@ -136,7 +136,7 @@ def draw_sequence_slide(sq, fs=7.2):
     sq.text(0.285, rows[10], 'vector unit, per head: m = max m_o, e_o = exp(m_o - m), l = sum e_o l_o;  RedMule: Y = sum O_o^T diag(e_o) (16 GEMMs), O^T = Y diag(1/l) (1 GEMM)', fontsize=fs - 1.1, color=TXT, va='center', ha='left', clip_on=True)
     sq.text(0.5, rows[11], 'No global barrier in the window; every cluster runs both roles. TCDM at 16 owners: result slots 34 KB, ring 96 KB, attention scratch 44 KB, list 11 KB, mailbox 0.5 KB', fontsize=fs - 1.0, color=TXT2, ha='center', va='center', clip_on=True)
 draw_sequence_slide(s2)
-f2 = Path(out).with_name('step5_protocol_sequence.png'); fig2.savefig(f2, dpi=220, facecolor=SURF); print('wrote', f2)
+f2 = Path(out).with_name('stage5_schematic_4x4-3D_MulticastQuery_any_protocol-sequence-16req.png'); fig2.savefig(f2, dpi=220, facecolor=SURF); print('wrote', f2)
 fig3 = plt.figure(figsize=(8.75, 4.0), facecolor=SURF, layout='constrained')
 g3 = fig3.add_gridspec(1, 2, width_ratios=[0.95, 1.25]); c3 = fig3.add_subplot(g3[0]); l3 = fig3.add_subplot(g3[1])
 for a in (c3, l3):
@@ -152,4 +152,4 @@ for col, t in items:
     l3.text(0.085, y, '\n'.join(lines), ha='left', va='top', fontsize=8.4, color=TXT, linespacing=1.2)
     y -= 0.045 + 0.072 * len(lines)
 l3.text(0.085, y - 0.01, 'Every cluster is R for its own queries and O for everybody\'s: its core 0 interleaves the\nowner jobs it receives with polling its mailbox and its result slots. No global barrier\ninside the window. The rows (2 MB per query) never leave their channel.', ha='left', va='top', fontsize=7.2, color=TXT2, linespacing=1.25)
-f3 = Path(out).with_name('step5_protocol_chip.png'); fig3.savefig(f3, dpi=220, facecolor=SURF); print('wrote', f3)
+f3 = Path(out).with_name('stage5_schematic_4x4-3D_MulticastQuery_any_protocol-chip.png'); fig3.savefig(f3, dpi=220, facecolor=SURF); print('wrote', f3)

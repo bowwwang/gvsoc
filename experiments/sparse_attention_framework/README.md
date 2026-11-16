@@ -1,5 +1,8 @@
 # Sparse-attention framework on SoftHier
 
+File names in this tree follow `{stage}_{purpose}_{system config}_{dataflow}_{benchmark}_{other}.type`; the vocabulary and the
+old-to-new table of the 2026-11-16 renaming are in `NAMING.md`.
+
 Experiment series started 2026-11-06. The question: how should sparse-attention traffic be organised on a
 SoftHier chip with one HBM channel stacked on every compute cluster, so that the memory, not the mesh, sets
 the speed. The benchmark has two stages joined by one interface, the selection list: an **indexer stage**
@@ -183,7 +186,7 @@ gather wait (5.2-5.7 mesh-link bytes per useful byte), B by its busiest owner wh
 (the 1,475-cycle prologue is half of a job). Knowledge base note
 `DISCUSSION_2026-11-10_step5-results-dataflow-b.md`.
 
-## Step 5b — dataflow B pushed to its channel bound (`step5_dataflow_b/step5b_summary.png`)
+## Step 5b — dataflow B pushed to its channel bound (`step5_dataflow_b/stage5b_bar_4x4-3D_both_uniform-convoy_16req-eight-cores.png`)
 
 Eight Spatz cores per cluster (one head each, `variant_arch(spatz=8)`, suffix `_s8`) and the fp16 bookkeeping of
 the online softmax, the partial return and the merge on the FPU (`flh/fsh/fcvt`; the runtime's software
@@ -197,7 +200,7 @@ memory-bound at 16 requesters (steady batch 601-624). B is now ahead of A on bot
 it from its channel bound (~730 iid) is the per-job fixed cost (prologue ~1,300 + return ~410-750, 33-40 % of
 the busiest owner at 16 jobs). Knowledge base note `DISCUSSION_2026-11-11_step5b-plan-eight-spatz.md`.
 
-## Step 5c — per-job prefetch in dataflow B (`step5_dataflow_b/*pre_*`, stage `step5pre`, in progress)
+## Step 5c — per-job prefetch in dataflow B (`step5_dataflow_b/stage5c_*`, stage `step5pre`)
 The owner takes the next job (mailbox, list and Q pulls, Q^T, first two descriptors) during the current job's last
 batches and returns the partial without waiting; one global batch stream keeps the 3-slot ring full across jobs
 (kernel `ssw_dataflow_b.h`, SDK a8ddc59). The 16-requester runs first deadlocked on an iDMA model defect (pulp
@@ -211,8 +214,8 @@ cluster, all passing the reference check (`results/results.csv` rows `step5/pre_
 | convoy (topic), 16 requesters | 228.3 GB/s | 224.8 GB/s (-1.5 %) | 788 -> 828 cycles |
 | one requester | 183 GB/s | 165 GB/s | 791 -> 941 cycles |
 
-Timeline (`timeline_pre_s8_b_3d_qiid_full.png`, `timeline_summary_pre_s8_b_3d_qiid_full.txt`,
-`perfetto_pre_s8_b_3d_qiid_full.json.gz` vs the step-5b `timeline_s8_b_3d_qiid_full.*`): the per-job fixed parts fell
+Timeline (`stage5c_gantt_4x4-3D_MulticastQuery_uniform_16req-prefetch.png`, `stage5c_table_4x4-3D_MulticastQuery_uniform_16req-prefetch-gantt-summary.txt`,
+`stage5c_trace_4x4-3D_MulticastQuery_uniform_16req-prefetch.json.gz` vs the step-5b `stage5b_gantt_4x4-3D_MulticastQuery_uniform_16req-eight-cores.png`): the per-job fixed parts fell
 from 2.22 to 0.55 us per job (prologue 21 % -> 1.4 % of the window, return 8-15 % -> 2.9 %, gather wait 15 % -> 2.5 %),
 but the busiest owner's steady batch period rose from 605 to 930 ns: the job management (Q pull wait ~325 ns, Q^T on
 core 0's vector unit ~330 ns, descriptor issue and bookkeeping ~100 ns per batch with the spills of the larger loop)
@@ -221,7 +224,7 @@ latency, not from the critical path. Next lever (proposed, not implemented): cor
 1-8 (the 8-Spatz variant already builds nine cores, core 8 plain and idle) and Q^T on the transpose engine, so that the
 job management runs beside the softmax instead of before it.
 
-## Step 5d — core 0 as the owner's control core (`step5_dataflow_b/*cc_*`, stage `step5cc`, variant `_s9p0`)
+## Step 5d — core 0 as the owner's control core (`step5_dataflow_b/stage5d_*`, stage `step5cc`, variant `_s9p0`)
 Option A of the plan (user's choice): nine Spatz cores and no plain core (`variant_arch(spatz=9, plain=0)`), core 0 runs
 no softmax but the owner's control (mailbox, pulls, Q^T, descriptors, waits, both GEMM triggers, partial return) and the
 requester role; cores 1-8 run the softmax, one head each. The next job's state machine (take: mailbox scan + pulls;
@@ -239,8 +242,8 @@ flight); the four-requester point `cc_pf_s9_b_3d_qiid_r4` now tests the prefetch
 | convoy, 16 requesters | 228.3 | 224.8 | **247.4 (+8 %)** | 788 / 828 / 753 |
 | one requester | 183.2 | 165 | **191.5** | 791 / 941 / 785 (605 per steady batch = the gather stream) |
 
-All pass the reference check. Timeline of the busiest owner at 16 requesters iid (`timeline_cc_s9_b_3d_qiid_full.png`,
-`..._summary_...txt`, `perfetto_cc_s9_b_3d_qiid_full.json.gz`; 5b: `timeline_s8_b_3d_qiid_full.*`): window 74.9 us
+All pass the reference check. Timeline of the busiest owner at 16 requesters iid (`stage5d_gantt_4x4-3D_MulticastQuery_uniform_16req-control-core.png`,
+`stage5d_table_4x4-3D_MulticastQuery_uniform_16req-control-core-gantt-summary.txt`, `stage5d_trace_4x4-3D_MulticastQuery_uniform_16req-control-core.json.gz`; 5b: `stage5b_gantt_4x4-3D_MulticastQuery_uniform_16req-eight-cores.png`): window 74.9 us
 (5b 97.8), fixed parts 0.64 us per job (2.22), gather DMA busy 71 % (54 %), cluster-to-cluster DMA 25 % (15 %;
 80 transfers of 450 ns mean, queued behind gathers on the one engine), RedMule 38 % (27 %). The owner is now bound by
 its one DMA engine: gathers (~51 us) plus the list and Q pulls and the partial returns (~19 us) fill its 70.6 us of
@@ -250,7 +253,7 @@ Caveat: dataflow A on `_s9p0` runs at 304.8 GB/s against 348.5 on `_s8` with the
 cycles per batch): the ninth vector core costs the memory side in the model; to be checked with option B's variant
 (eight Spatz on cores 1-8, plain core 0).
 
-## Step 5e — the owner's DMA engine: two-leg iDMA model and a second engine (`step5_dataflow_b/*dma2_*` two legs, `*d2_*` second engine; pulp 6e76f7e, 5a0f986)
+## Step 5e — the owner's DMA engine: two-leg iDMA model and a second engine (`step5_dataflow_b/stage5e_*two-leg-dma*` two legs, `stage5e_*second-engine*` second engine; pulp 6e76f7e, 5a0f986)
 The user relaxed the model's source-conflict rule as a microarchitectural matter. The back-end now has two legs:
 transfers are forwarded in issue order, the read legs run ahead (read and write AXI bursts in separate queues; a
 backend as a source is empty when no read burst is pending), the write leg keeps the transfers' data in order (a
@@ -266,8 +269,8 @@ watchdog (`scratchpad/watchdog_sims.sh` through the Monitor tool) and capped by 
 | iid with markers | 437.8 | 436.0 | 432.7 |
 | one / four requesters | 187.6 / 373.6 | 187.6 / 373.5 | 187.6 / 378.0 |
 
-No gain: the write serialisation was not what cut the gather stream. On the busiest owner (`timeline_dma2_*`,
-`timeline_summary_dma2_*.txt`, `perfetto_dma2_*.json.gz`) the gaps in the gather stream are still 18.4 us (18.1):
+No gain: the write serialisation was not what cut the gather stream. On the busiest owner (`stage5e_gantt_…_16req-two-leg-dma.png`,
+`stage5e_table_…_16req-two-leg-dma-gantt-summary.txt`, `stage5e_trace_…_16req-two-leg-dma.json.gz`) the gaps in the gather stream are still 18.4 us (18.1):
 a remote pull issued ahead of channel rows holds the rows' data in the in-order reorder buffer of the read leg for
 its ~450 ns round trip (one AXI id), twice per job, and the ring drains at job boundaries because the next job's
 first descriptor needs its list. The out-of-order-retirement variant (`_o1`, points `o1_*`) deadlocks in the
@@ -291,8 +294,8 @@ engine 1; the window waits both. Converter track `iDMA2 c2c`. All five points pa
 | iid with markers | 437.8 | 432.7 | **458.2** (+4.7 %, +5.9 %) |
 | one / four requesters | 187.6 / 373.6 | 187.6 / 378.0 | 188.1 / 373.1 (no change, as expected: latency-bound) |
 
-Busiest owner (cluster 9, markers run; `timeline_d2_s9_b_3d_qiid_full.png`, `timeline_summary_d2_*.txt`,
-`perfetto_d2_*.json.gz`): window 75.8 -> 71.6 us; engine 1 now carries gathers only (73 % of the window, 52.0 us),
+Busiest owner (cluster 9, markers run; `stage5e_gantt_4x4-3D_MulticastQuery_uniform_16req-second-engine.png`, `stage5e_table_…-second-engine-gantt-summary.txt`,
+`stage5e_trace_…-second-engine.json.gz`): window 75.8 -> 71.6 us; engine 1 now carries gathers only (73 % of the window, 52.0 us),
 engine 2 the cluster-to-cluster transfers (19 %, 13.9 us). Off the gather queue the transfers themselves got faster:
 pull list 466 -> 294 ns, pull Q 474 -> 350, partial return 870 -> 470; core 0's gather wait 99 -> 64 ns per batch;
 the batch period 681 -> 672 ns, which is the K+V stream of a 64-row batch (~660 ns), so the batch chain and the
@@ -328,7 +331,7 @@ with the two-leg back-end; so the step-5e statement "B 1.37x A" compared across 
 (same model, same cluster: 1.26x) while the convoy ratio grew (1.55x). A run of A on `_s9p0` with the current model
 (no second engine) is queued after the 8x8 phase to separate the model effect from the ninth core.
 
-**Per-channel load maps** (`channels_4x4_s9p0_d2.png`, plotter `experiments/common/plot_saf_channels.py`; top row: rows x
+**Per-channel load maps** (`stage5f_heatmap_4x4-3D_both_uniform-convoy_16req-same-settings.png`, plotter `experiments/common/plot_saf_channels.py`; top row: rows x
 bytes / chip window per channel on the fixed 0..64 GB/s scale, bottom row: the span of the channel's own activity /
 chip window; the same trace gives A and B the same rows per channel). iid: rows 6.6k-10.0k per channel (owner 9 the
 heaviest, 1.22x the mean). A keeps all 16 channels at 19-29 GB/s for 93-98 % of its window (every requester's
@@ -339,19 +342,19 @@ the hot channel at 27.5 GB/s for 90 % of its window (requesters queue there: lat
 with the other owners idle for 44-82 % of the window. In the convoy both dataflows are bound by the hot channel; B
 drains it 1.55x faster because the rows do not leave it.
 
-**Single-requester traces** (`perfetto_x8_a_single_4x4.json.gz`, `timeline_x8_a_single_4x4.png`, summary txt; B:
-`perfetto_d2_s9_b_single.json.gz`, `timeline_cc_s9_b_single.png`). A: one continuous gather stream on the requester's
+**Single-requester traces** (`stage5f_trace_4x4-3D_SparseGather_single_same-settings.json.gz`, `stage5f_gantt_4x4-3D_SparseGather_single_same-settings.png`, summary txt; B:
+`stage5e_trace_4x4-3D_MulticastQuery_single_second-engine.json.gz`, `stage5d_gantt_4x4-3D_MulticastQuery_single_control-core.png`). A: one continuous gather stream on the requester's
 engine (64 K rows then 64 V rows per batch, 333 ns each = 49 GB/s, the engine's port rate), K.Q^T 215 ns, softmax
 188-242 ns on eight cores, V^T.P^T 123 ns, all under the stream; 64 batches in 46.6 us, gather 92 % of the window: A
 alone is bound by its one DMA port. B: 16 owners stream their own channel in parallel, 11 us.
 
 ## Step 5g — K/V split descriptors, and a race in the control-core design found and fixed (stage `step5ks`, SDK bd71f55 + 097fdaf, 2026-11-13)
-**The observation** (the user, on `perfetto_d2_s9_b_single.json`): the K rows of batch 0 stream at +592..942 ns but the first
+**The observation** (the user, on `stage5e_trace_4x4-3D_MulticastQuery_single_second-engine.json`): the K rows of batch 0 stream at +592..942 ns but the first
 K.Q^T starts at +1,422. A batch was one descriptor ([K rows | V rows], one in-order sequence number), so K.Q^T waited for the
 V rows too. **The split** (kernel cfg `kv_split=1`): two descriptors per batch with their own sequence numbers; K.Q^T from the
 K rows alone; V -> V^T started by the control core once the V rows are there (checked before the barrier, waited under the
 back GEMM only if missing); the back GEMM waits for the transpose; stage 16 `V wait`; the converter pairs two descriptors per
-gather wait. Three placements were measured on one requester (`perfetto_ks{1,2,}_s9_b_single.json`): v1 put the V wait, the
+gather wait. Three placements were measured on one requester (`stage5g_trace_4x4-3D_MulticastQuery_single_kv-split-v{1,2,3}.json`): v1 put the V wait, the
 V^T start and the second issue under the back GEMM (batch +44 ns), v2 before the barrier (a blocking V wait costs ~200 ns per
 job start), v3 checks once and defers: the first K.Q^T 323 ns earlier, prologue −240 ns, batch +11 ns.
 
@@ -377,8 +380,8 @@ variant (in-place O^T += O^T·diag(e−1), `o_rescale_rm=1`) fails the reference
 | one requester, markers | 185.0 (188.1 pre-fix) | 183.9 (191.6 pre-fix) |
 
 The rescale costs 127 ns in every batch of the busiest owner (some head's maximum moves in almost every 64-key batch) but
-overlaps the next K.Q^T: its batch period grew 672 -> 693 ns and its gaps 15.6 -> 18.2 us (`timeline_d2fix_*`,
-`timeline_ksfix_*`). The split is a wash at 16 requesters, as predicted in step 5e: the holes in the gather stream are core 0's
+overlaps the next K.Q^T: its batch period grew 672 -> 693 ns and its gaps 15.6 -> 18.2 us (`stage5g_gantt_…_16req-second-engine-race-fix.png`,
+`stage5g_gantt_…_16req-kv-split-race-fix.png`). The split is a wash at 16 requesters, as predicted in step 5e: the holes in the gather stream are core 0's
 job slices, not the first GEMM. Kernel of record: split + control-core rescale. Headline at 4x4 with it: **457 GB/s iid (1.21x A on
 the same settings), 262 convoy (1.57x A)**. Every control-core number of steps 5d–5f was measured with the race in place.
 Next: step 5h, a cluster-wide scoreboard (knowledge-base plan note `DISCUSSION_2026-11-13_step5h-plan-scoreboard.md`).
@@ -425,7 +428,7 @@ released), a queued Q^T and an unissued return; the return went to the wrong req
 in-order queue had hidden this by delaying the pulls). The return's target is now captured at open, and take-job refuses a
 context until its previous job's last descriptor and Q^T are retired (a non-blocking check; the header stays in the mailbox).
 
-**One requester** (`sb_pf_s9_b_single`, `timeline_sb_s9_b_single.png`, `perfetto_sb_s9_b_single.json`): passes the reference
+**One requester** (`sb_pf_s9_b_single`, `stage5h_gantt_4x4-3D_MulticastQuery_single_scoreboard.png`, `stage5h_trace_4x4-3D_MulticastQuery_single_scoreboard.json`): passes the reference
 check at **200.9 GB/s** (step-5g kernel on the same hardware 186.7; the 4x4 single of record 183.9/185.0; +8 %). The busiest
 owner's gather stream is continuous from the first K descriptor to the last V descriptor (13 batches, 7.0 us, 59 GB/s = the
 stacked channel's peak); core 0's only work is the open burst (4 us for the 13 batches: ~270 ns per batch of posted MMIO
@@ -444,7 +447,7 @@ spans and the scoreboard waits (stage 18).
 | four requesters, markers | 373.1 (pre-fix) | 443.1 | |
 | one requester, markers | 183.9 | 197.5 | +7 % (200.9 with the return conditioned at open) |
 
-**Where the time goes now** (`timeline_sb_s9_b_3d_qiid_full.png`, `timeline_summary_*.txt`, busiest owner = cluster 9, 16 jobs):
+**Where the time goes now** (`stage5h_gantt_4x4-3D_MulticastQuery_uniform_16req-scoreboard.png`, `stage5h_table_…-gantt-summary.txt`, busiest owner = cluster 9, 16 jobs):
 the gather engine is busy 84 % of the window (69 % with the step-5g kernel); the gaps in its stream shrank from 18.8 us (9.5 us at
 seven job boundaries + 9.4 us inside jobs) to 7.4 us (2.8 us at three job boundaries + 4.6 us in ten intra-job gaps); the
 descriptor interval fell from 679 to 621 ns median (the pure channel time of 64 rows is ~580 ns). What remains: (1) the job
@@ -453,12 +456,12 @@ first enqueue — and when the owner is also a requester, its merge (through the
 blocks core 0 for ~1.5 us and no job is opened meanwhile (the 45 us hole on cluster 9); (2) the open burst itself: ~270 ns per
 batch of posted MMIO stores (two descriptors, two GEMMs with 13 stores each, a transpose, the table entry) — a job of 13 batches
 takes 3.5 us to enqueue, which is hidden only when the previous job is long enough; (3) engine 2 serialises the pulls behind
-the returns (its queue is in order; 46 % busy). Per-channel map `channels_4x4_s9p0_d2_sb.png` (used/available over the window:
+the returns (its queue is in order; 46 % busy). Per-channel map `stage5h_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-control-core-vs-scoreboard.png` (used/available over the window:
 iid max 0.71 / mean 0.58 vs 0.61 / 0.50; over each channel's active span 0.76 / 0.72 vs 0.66 / 0.62; convoy 0.79 / 0.30 vs 0.75 /
-0.28, the hottest channel at 0.82 of its active span). Progression chart `step5_progress_2026_11_13b.png`.
+0.28, the hottest channel at 0.82 of its active span). Progression chart `stage5h_bar_4x4-3D_MulticastQuery_uniform-convoy_16req-progression.png`.
 The two designs are kept as two stages for the design justification (user, 2026-11-14): the same two-panel map per stage,
-`channels_4x4_without_scoreboard.png` (step-5g kernel on the hardware without the unit, variant `_s9p0_d2`, kernel cfg
-`scoreboard=0`, points `ks_s9_b_3d_{qiid,topic}_full` of stage `step5ks`) and `channels_4x4_with_scoreboard.png` (variant
+`stage5h_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-without-scoreboard.png` (step-5g kernel on the hardware without the unit, variant `_s9p0_d2`, kernel cfg
+`scoreboard=0`, points `ks_s9_b_3d_{qiid,topic}_full` of stage `step5ks`) and `stage5h_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-with-scoreboard.png` (variant
 `_s9p0_d2_sb`, `scoreboard=1`, points `sb_s9_b_3d_{qiid,topic}_full` of stage `step5sb`); both on the fixed 0..1 scale.
 Reproduce: `python3 experiments/common/saf_sweep.py step5ks --only ks_s9_b_3d_qiid_full ks_s9_b_3d_topic_full` and
 `... step5sb --only sb_s9_b_3d_qiid_full sb_s9_b_3d_topic_full`, then `plot_saf_channels.py --mesh 4 ... label=saf.json`.
