@@ -428,7 +428,7 @@ released), a queued Q^T and an unissued return; the return went to the wrong req
 in-order queue had hidden this by delaying the pulls). The return's target is now captured at open, and take-job refuses a
 context until its previous job's last descriptor and Q^T are retired (a non-blocking check; the header stays in the mailbox).
 
-**One requester** (`sb_pf_s9_b_single`, `stage5h_gantt_4x4-3D_MulticastQuery_single_scoreboard.png`, `stage5h_trace_4x4-3D_MulticastQuery_single_scoreboard.json`): passes the reference
+**One requester** (`sb_pf_s9_b_single`, `stage5h_gantt_4x4-3D_MulticastQuery_single_with-scoreboard.png`, `stage5h_trace_4x4-3D_MulticastQuery_single_with-scoreboard.json`): passes the reference
 check at **200.9 GB/s** (step-5g kernel on the same hardware 186.7; the 4x4 single of record 183.9/185.0; +8 %). The busiest
 owner's gather stream is continuous from the first K descriptor to the last V descriptor (13 batches, 7.0 us, 59 GB/s = the
 stacked channel's peak); core 0's only work is the open burst (4 us for the 13 batches: ~270 ns per batch of posted MMIO
@@ -465,6 +465,18 @@ The two designs are kept as two stages for the design justification (user, 2026-
 `_s9p0_d2_sb`, `scoreboard=1`, points `sb_s9_b_3d_{qiid,topic}_full` of stage `step5sb`); both on the fixed 0..1 scale.
 Reproduce: `python3 experiments/common/saf_sweep.py step5ks --only ks_s9_b_3d_qiid_full ks_s9_b_3d_topic_full` and
 `... step5sb --only sb_s9_b_3d_qiid_full sb_s9_b_3d_topic_full`, then `plot_saf_channels.py --mesh 4 ... label=saf.json`.
+
+**One requester, with and without the unit** (2026-11-16, same sources, same converter; the user's first question on the
+scoreboard): `stage5h_trace_4x4-3D_MulticastQuery_single_without-scoreboard.json` (step-5g kernel, `ks_pf_s9_b_single`,
+184.0 GB/s, window 11.4 us) and `stage5h_trace_4x4-3D_MulticastQuery_single_with-scoreboard.json` (`sb_pf_s9_b_single`,
+202.6 GB/s, 10.4 us), with their gantts and tables. The benefit is +10 % and it sits entirely in the fixed parts of the busiest
+owner's job (cluster 15, 11 batches, 7.90 vs 8.84 us): the first K descriptor goes out 0.17 us earlier (no Q^T on core 0's path
+before the issue), the first K.Q^T starts the moment the K rows land instead of 0.11 us later, the tail from the last row landed
+to the last back GEMM done is 0.31 us instead of 0.85 (V^T, softmax, back GEMM and the return chain on the counters instead of
+core-0 hops), and the requester's merge is 1.20 instead of 1.35 us (17 GEMMs through the queue with one wait). The stream itself
+is identical, 6.82 us for 22 descriptors with no gap in either case: with one requester the owner's channel is the bound, and
+core 0 of the old kernel, although busy the whole job (prologue 1.69 us, rescales 1.05 us, per-batch waits), was never the
+bottleneck. Core 0 with the unit: 3.8 us of enqueue stores, then 4.4 us asleep on the scoreboard.
 
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA

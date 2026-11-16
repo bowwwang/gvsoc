@@ -326,7 +326,7 @@
     }
    ],
    "right": {
-    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_scoreboard.png",
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_with-scoreboard.png",
     "caption": "One requester: the busiest owner's gather stream is continuous; core 0's only slice is the open burst (olive)"
    },
    "left_width": 5.6

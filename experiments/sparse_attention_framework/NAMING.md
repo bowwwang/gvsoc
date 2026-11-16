@@ -117,8 +117,8 @@ Kept outside the convention: `README.md`, `results/*.csv` (the tables of all run
 | `step5_dataflow_b/perfetto_s8_b_single.json` | `step5_dataflow_b/stage5b_trace_4x4-3D_MulticastQuery_single_eight-cores.json` |
 | `step5_dataflow_b/perfetto_sb_s9_b_3d_qiid_full.json.gz` | `step5_dataflow_b/stage5h_trace_4x4-3D_MulticastQuery_uniform_16req-scoreboard.json.gz` |
 | `step5_dataflow_b/perfetto_sb_s9_b_3d_qiid_r4.json.gz` | `step5_dataflow_b/stage5h_trace_4x4-3D_MulticastQuery_uniform_4req-scoreboard.json.gz` |
-| `step5_dataflow_b/perfetto_sb_s9_b_single.json` | `step5_dataflow_b/stage5h_trace_4x4-3D_MulticastQuery_single_scoreboard.json` |
-| `step5_dataflow_b/perfetto_sb_s9_b_single.json.gz` | `step5_dataflow_b/stage5h_trace_4x4-3D_MulticastQuery_single_scoreboard.json.gz` |
+| `step5_dataflow_b/perfetto_sb_s9_b_single.json` | `step5_dataflow_b/stage5h_trace_4x4-3D_MulticastQuery_single_with-scoreboard.json` |
+| `step5_dataflow_b/perfetto_sb_s9_b_single.json.gz` | `step5_dataflow_b/stage5h_trace_4x4-3D_MulticastQuery_single_with-scoreboard.json.gz` |
 | `step5_dataflow_b/perfetto_x8_a_single_4x4.json` | `step5_dataflow_b/stage5f_trace_4x4-3D_SparseGather_single_same-settings.json` |
 | `step5_dataflow_b/perfetto_x8_a_single_4x4.json.gz` | `step5_dataflow_b/stage5f_trace_4x4-3D_SparseGather_single_same-settings.json.gz` |
 | `step5_dataflow_b/perfetto_x8_a_single_8x8.json` | `step5_dataflow_b/stage5f_trace_8x8-3D_SparseGather_single_same-settings.json` |
@@ -147,7 +147,7 @@ Kept outside the convention: `README.md`, `results/*.csv` (the tables of all run
 | `step5_dataflow_b/timeline_s8_b_single.png` | `step5_dataflow_b/stage5b_gantt_4x4-3D_MulticastQuery_single_eight-cores.png` |
 | `step5_dataflow_b/timeline_sb_s9_b_3d_qiid_full.png` | `step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_uniform_16req-scoreboard.png` |
 | `step5_dataflow_b/timeline_sb_s9_b_3d_qiid_r4.png` | `step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_uniform_4req-scoreboard.png` |
-| `step5_dataflow_b/timeline_sb_s9_b_single.png` | `step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_scoreboard.png` |
+| `step5_dataflow_b/timeline_sb_s9_b_single.png` | `step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_with-scoreboard.png` |
 | `step5_dataflow_b/timeline_summary_cc_s9_b_3d_qiid_full.txt` | `step5_dataflow_b/stage5d_table_4x4-3D_MulticastQuery_uniform_16req-control-core-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_d2_s9_b_3d_qiid_full.txt` | `step5_dataflow_b/stage5e_table_4x4-3D_MulticastQuery_uniform_16req-second-engine-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_d2fix_s9_b_3d_qiid_full.txt` | `step5_dataflow_b/stage5g_table_4x4-3D_MulticastQuery_uniform_16req-second-engine-race-fix-gantt-summary.txt` |
@@ -160,10 +160,12 @@ Kept outside the convention: `README.md`, `results/*.csv` (the tables of all run
 | `step5_dataflow_b/timeline_summary_s8_b_single.txt` | `step5_dataflow_b/stage5b_table_4x4-3D_MulticastQuery_single_eight-cores-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_sb_s9_b_3d_qiid_full.txt` | `step5_dataflow_b/stage5h_table_4x4-3D_MulticastQuery_uniform_16req-scoreboard-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_sb_s9_b_3d_qiid_r4.txt` | `step5_dataflow_b/stage5h_table_4x4-3D_MulticastQuery_uniform_4req-scoreboard-gantt-summary.txt` |
-| `step5_dataflow_b/timeline_summary_sb_s9_b_single.txt` | `step5_dataflow_b/stage5h_table_4x4-3D_MulticastQuery_single_scoreboard-gantt-summary.txt` |
+| `step5_dataflow_b/timeline_summary_sb_s9_b_single.txt` | `step5_dataflow_b/stage5h_table_4x4-3D_MulticastQuery_single_with-scoreboard-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_x8_a_single_4x4.txt` | `step5_dataflow_b/stage5f_table_4x4-3D_SparseGather_single_same-settings-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_x8_a_single_8x8.txt` | `step5_dataflow_b/stage5f_table_8x8-3D_SparseGather_single_same-settings-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_summary_x8_b_single_8x8.txt` | `step5_dataflow_b/stage5f_table_8x8-3D_MulticastQuery_single_same-settings-gantt-summary.txt` |
 | `step5_dataflow_b/timeline_x8_a_single_4x4.png` | `step5_dataflow_b/stage5f_gantt_4x4-3D_SparseGather_single_same-settings.png` |
 | `step5_dataflow_b/timeline_x8_a_single_8x8.png` | `step5_dataflow_b/stage5f_gantt_8x8-3D_SparseGather_single_same-settings.png` |
 | `step5_dataflow_b/timeline_x8_b_single_8x8.png` | `step5_dataflow_b/stage5f_gantt_8x8-3D_MulticastQuery_single_same-settings.png` |
+| (new 2026-11-16) `sb_pf_s9_b_single` rerun | `step5_dataflow_b/stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_with-scoreboard.*` (replaces `..._single_scoreboard.*`) |
+| (new 2026-11-16) `ks_pf_s9_b_single` rerun | `step5_dataflow_b/stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_without-scoreboard.*` |
