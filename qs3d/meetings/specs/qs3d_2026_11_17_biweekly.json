@@ -1,0 +1,281 @@
+{
+ "template": "/scratch2/bowwang/knowledge-base/notes/general/assets/pulp-deck/pulp_template.pptx",
+ "output": "../qs3d_2026_11_17_biweekly.pptx",
+ "footer": "QuantSparse 3D - Bowen Wang, Chi Zhang",
+ "title": {
+  "text": "QuantSparse3D 2026-11-17 Bi-weekly",
+  "subtitle": "Integrated Systems Laboratory (ETH Zürich)",
+  "people": [
+   [
+    "Bowen Wang",
+    "bowwang@iis.ee.ethz.ch"
+   ],
+   [
+    "Chi Zhang",
+    "chizhang@iis.ee.ethz.ch"
+   ],
+   [],
+   [
+    "Luca Benini",
+    "lbenini@iis.ee.ethz.ch"
+   ]
+  ]
+ },
+ "agenda": {
+  "bullets": [
+   "**Progress Update**",
+   [
+    "Step 5h close-out: the cluster scoreboard measured on one requester, with and without; what core 0 does, at fine grain, in both kernels",
+    "Zero-cost trace markers (the `annot` instruction): the fine traces no longer perturb the timing",
+    "The scoreboard as hardware: counters as timeline semaphores, RTL options, what the model idealises, reading list",
+    "8x8 with the scoreboard kernel: 64-query traces, A and B on the same hardware, 1 / 16 / 32 / 64 requesters, per-channel maps; the selection spread"
+   ],
+   "**Timeline**",
+   "**Discussion**"
+  ],
+  "timeline": {
+   "start": "2025-02",
+   "end": "2027-02",
+   "month": 21,
+   "phases": [
+    {
+     "name": "Literature Review",
+     "from": "2025-02",
+     "to": "2025-04",
+     "color": "#d9d9d9"
+    },
+    {
+     "name": "WP1",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#c6e2ea",
+     "done_until": "2026-06",
+     "done_color": "#c6e2ea"
+    },
+    {
+     "name": "WP2",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#d7dcc0"
+    },
+    {
+     "name": "WP3",
+     "from": "2026-06",
+     "to": "2027-02",
+     "color": "#e8a6a6"
+    }
+   ]
+  }
+ },
+ "slides": [
+  {
+   "title": "Recap: where step 5h stood on 2026-11-13",
+   "bullets": [
+    "Cluster-wide scoreboard built in the model (eight counters, per-core waits, start-on-event RedMule / transpose / DMA), dataflow B rewritten on it: core 0 enqueues a job once and sleeps",
+    "4x4, 16 requesters: **iid 457 → 535 GB/s (1.41x A on the same settings), convoy 262 → 276**; four model/kernel defects found by the reference check and the traces",
+    "Open: understand the mechanism on a simple workload, make the traces finer without perturbing them, decide how the unit would be built, scale to 8x8"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_bar_4x4-3D_MulticastQuery_uniform-convoy_16req-progression.png"
+  },
+  {
+   "title": "Result: one requester, 4x4, with and without the scoreboard (same sources)",
+   "left": [
+    {
+     "heading": "Numbers (marker-free runs)"
+    },
+    {
+     "bullets": [
+      "Without 191.9 GB/s / window 10.9 us; with 202.7 / 10.35: **+6 %**; the owner's 6.8 us row stream is identical (channel-bound), the gain is the job's head and tail and the merge",
+      "Busiest owner, batch 4: K rows landed → K.Q^T starts **165 ns** later without (core 0 was zeroing S^T), **15 ns** with (the counter did it); softmax done → V^T.P^T **395 ns** vs **86 ns**",
+      "Core 0: 72 % busy over the job without; with, 3.3 us of enqueue then asleep from 4.75 to 8.57 us while eight batches run on their own"
+     ]
+    },
+    {
+     "heading": "Why the throughput barely moves here"
+    },
+    {
+     "bullets": [
+      "With one requester the ring keeps three batches ahead, so core 0's 200–400 ns reaction per hand-off is absorbed; the slack it frees is what pays at 16 requesters (gaps 18.8 → 7.4 us, +17 %)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_with-scoreboard-core0-fine.png",
+    "caption": "With the scoreboard, fine markers: core 0's open burst (3.95 us), then the counters drive the engines"
+   },
+   "left_width": 5.6
+  },
+  {
+   "title": "Result: what core 0 does per batch without the scoreboard (fine markers, trace_stages=2)",
+   "left": [
+    {
+     "heading": "One batch of the busiest owner, in order (ns)"
+    },
+    {
+     "bullets": [
+      "zero S^T 70 · wait GEMM2(g−2) 22 · wait K rows 15 · prep GEMM1 22 · V^T trigger 29 · issue K/V rows (g+2) 52 · wait softmax 15 · O rescale 84–138 · wait GEMM1 6 · prep GEMM2 31 · release softmax 14 · **control code ~165**",
+      "Core 0 hardly waits: the ring keeps three batches ahead and the engines are never late; its time goes to vector work only it can do (O rescale and S^T zeroing: 18 % of the job) and to the hops themselves",
+      "`bookkeeping` = the kernel's own control code (loop top, ring prelude, state machine): about a third of the 653 ns batch period, as long as the work it schedules"
+     ]
+    },
+    {
+     "heading": "With the scoreboard"
+    },
+    {
+     "bullets": [
+      "The open burst: per batch issue K / V rows 26 + 26, enqueue K.Q^T 46, V^T 30, V^T.P^T 51, publish 16, condition arithmetic ~165 = **360 ns per batch, once, up front**; then nothing"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_without-scoreboard-core0-fine.png",
+    "caption": "Without: core 0's track tiled with work (colours), named waits (purples) and control code (grey)"
+   },
+   "left_width": 5.6
+  },
+  {
+   "title": "Status: zero-cost trace markers — the `annot` instruction",
+   "left": [
+    {
+     "heading": "The problem"
+    },
+    {
+     "bullets": [
+      "A marker was a store to the cluster register over the narrow AXI: the coarse set cost 4 %, the fine set (26 per batch) 12 % and flipped the bottleneck in the single-requester trace"
+     ]
+    },
+    {
+     "heading": "The mechanism"
+    },
+    {
+     "bullets": [
+      "One custom-1 instruction: stage, track and begin/end in the immediate, the batch argument in a register; the core model prints the ANNOT line on its own trace, no bus transaction, and executes the following instruction in the same cycle",
+      "Dead ends: building the word in software (6–8 instructions per marker), a stall credit for the issue cycle (shifts the register-timestamp bookkeeping: −2 % on the scoreboard single)"
+     ]
+    },
+    {
+     "heading": "Validation (one requester, same sources)"
+    },
+    {
+     "bullets": [
+      "no markers 10.93 us · coarse 10.85 · fine 10.98 (±0.7 %, code placement); scoreboard single 10.35 vs 10.35 with the old markers. {green|The numbers of record and the fine traces are now the same runs}"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_without-scoreboard.png",
+    "caption": "Coarse markers with the annot instruction: 193 GB/s against 192 without any marker"
+   },
+   "left_width": 6.0
+  },
+  {
+   "title": "Status: the scoreboard as hardware — concept, options, what the model idealises",
+   "left": [
+    {
+     "heading": "Concept"
+    },
+    {
+     "bullets": [
+      "Producer–consumer dataflow with completion counters, as in Vulkan timeline semaphores / D3D12 fences / TPU sync flags: a counter identifies a command because the unit retires in order; conditions = up to three (counter ≥ threshold) per command, compared only on each in-order queue's head, on counter changes"
+     ]
+    },
+    {
+     "heading": "RTL options"
+    },
+    {
+     "bullets": [
+      "(1) control core + wfi/event unit only; (2) central counters, conditions in the engines (the model); **(3) central counters and comparators, a 'go' per engine** (smallest engine change); (4) credit semaphores per buffer; (5) tag CAM (GPU-stream style); (6) Spatz-style dependency matrix with buffer ownership tables (`spatz_controller.sv`: 8×8 deps, register-indexed tables, associative only in the clear-by-id)"
+     ]
+    },
+    {
+     "heading": "What the model idealises"
+    },
+    {
+     "bullets": [
+      "Unbounded queues (a job ≈ 26 RedMule commands, core 0 one job ahead), free queue entries (13 stores per command is the enqueue cost), zero-latency broadcast / compare / dispatch / wake-up, 28-bit counters. {blue|Next: bounded queues with back-pressure, dispatch and wake-up latency, descriptor-in-TCDM commands, then the RTL cost}"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_with-scoreboard.png",
+    "caption": "The unit at work: engines chain themselves through the counters; the open burst is the only core-0 work"
+   },
+   "left_width": 6.2
+  },
+  {
+   "title": "Result: 8x8 — the selection spread, measured on the traces before any run",
+   "left": [
+    {
+     "heading": "Setup"
+    },
+    {
+     "bullets": [
+      "64-query traces (a new world sample, not an extension of the 32-query ones), position-striped 512-token blocks, headers only to owners holding selected rows; A and B on the same 8x8 hardware (scoreboard present, idle for A)"
+     ]
+    },
+    {
+     "heading": "Top-k rows per query (4,096), striped over the owners"
+    },
+    {
+     "bullets": [
+      "16 owners: a query touches **15.9** of them, 258 rows each; 64 owners: **46** (37–63), **88 rows each = 1.4 batches**; the heaviest owner of a query 361 rows",
+      "Over all queries: iid imbalance 1.33x at 64 owners; convoy 4.0x with four idle owners (6.6x in the 32-query sample)",
+      "The selection clusters at bucket (8–16 keys) and topic-run (64 tokens) scale, below the 512-token block: striping spreads every query over most owners"
+     ]
+    },
+    {
+     "heading": "The trade-off"
+    },
+    {
+     "bullets": [
+      "Concentrating a query on few owners (coarser blocks, topic-aware placement) cuts headers, partials and merges and lengthens jobs, at the price of the convoy hot owner; the lever that avoids it is serving several queries per owner job. {blue|Explorable offline on the traces}"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_8x8-3D_MulticastQuery_single_with-scoreboard.png",
+    "caption": "One requester at 8x8 with the scoreboard: 49 owners, jobs of 1.4 us mean"
+   },
+   "left_width": 6.0
+  },
+  {
+   "title": "Result: 8x8 numbers so far (same hardware, 64-query traces, all pass the reference check)",
+   "bullets": [
+    "**One requester**: A 49.8 GB/s (42 us), B 192.3 (10.9 us): 3.9x; the step-5f 8x8 B single was 115 — the scoreboard recovered the single to the 4x4 level although each owner runs 1.4 batches",
+    "**32 requesters**: iid A 547 / B **1041** (1.90x, window 123 → 64 us); convoy A 424 / B **766** (1.81x, 158 → 88 us)",
+    "**64 requesters**: convoy A 413 / B 580 (1.41x): B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (63 % of peak over the window), A stays flat; iid pair rerunning under a 16 h cap (its preload alone took 6 h: 134 MB of distinct rows through the simulated NoC)",
+    "16 requesters: running"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware.png"
+  },
+  {
+   "title": "Result: 8x8, 32 requesters, per-channel used/available (same hardware)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_heatmap_8x8-3D_both_uniform-convoy_32req-same-hardware.png",
+   "caption": "Over the window: A iid max 0.23 / mean 0.15, B iid 0.44 / 0.28; A convoy 0.33 / 0.12, B convoy 0.60 / 0.21 (0.73 of its active span on the hot owner). Even B is far from channel-bound at 8x8: the headroom is per-job overhead and the merge"
+  },
+  {
+   "title": "Next step",
+   "bullets": [
+    "**8x8 close-out**: the iid 64-requester pair (16 h cap), the 16-requester points, the 64-requester heatmap, the README and KB records; then where the 8x8 time goes (job overhead vs merge) from a markers run",
+    "**Scoreboard cost model**: bounded queues with back-pressure, dispatch and wake-up latency, descriptor-in-TCDM commands; then the RTL command-buffering question",
+    "**Job granularity at 8x8**: placement sweep on the traces (block size, topic-aware) and several queries per owner job",
+    "**Harness**: a backdoor preload for the stacked channels (the iid 8x8 preload is 6 h of simulated NoC traffic)"
+   ]
+  },
+  {
+   "title": "Backup: 8x8, 64 requesters, convoy: per-channel used/available",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_heatmap_8x8-3D_both_convoy_64req-same-hardware.png",
+   "caption": "A 413 GB/s (hot channel 25.9 GB/s over the 325 us window) vs B 580 (36.4 GB/s over 231 us)"
+  },
+  {
+   "title": "Backup: one requester at 8x8, dataflow A on the same hardware",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_8x8-3D_SparseGather_single_same-hardware.png",
+   "caption": "49.8 GB/s, 42 us: the requester's own port and kernel"
+  },
+  {
+   "title": "Backup: the two 4x4 single-requester kernels of record (coarse markers, annot)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_gantt_4x4-3D_MulticastQuery_single_without-scoreboard.png",
+   "caption": "Without the scoreboard (193 GB/s); the with-scoreboard gantt is on the hardware slide"
+  }
+ ]
+}

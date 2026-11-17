@@ -173,3 +173,5 @@ Kept outside the convention: `README.md`, `results/*.csv` (the tables of all run
 | (new 2026-11-16) `sb_pf2_s9_b_single` (trace_stages=2, scoreboard kernel) | `step5_dataflow_b/stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_with-scoreboard-core0-fine.*` |
 | (new 2026-11-16) `m8sb_pf_s9_b_single` (8x8, scoreboard kernel, q64 trace) | `step5_dataflow_b/stage5h_{trace,gantt,table}_8x8-3D_MulticastQuery_single_with-scoreboard.*` |
 | (new 2026-11-16) `m8sb_pf_s9_a_single` (8x8, dataflow A on the same hardware, q64 trace) | `step5_dataflow_b/stage5h_{trace,gantt,table}_8x8-3D_SparseGather_single_same-hardware.*` |
+| (new 2026-11-17) 8x8 scaling chart (`plot_saf_m8_series.py`) | `step5_dataflow_b/stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware.png` |
+| (new 2026-11-17) 8x8 per-channel maps | `step5_dataflow_b/stage5h_heatmap_8x8-3D_both_uniform-convoy_{16,32,64}req-same-hardware.png` (64: convoy pair until the iid pair lands) |
