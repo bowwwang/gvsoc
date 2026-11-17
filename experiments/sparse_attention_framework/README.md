@@ -537,12 +537,12 @@ Results so far (all pass the reference check; `results.csv` rows `step5/m8sb_*`;
 | 8x8, same hardware | A | B (scoreboard) | B/A |
 |---|---|---|---|
 | one requester (one query) | 49.8 GB/s (42 us) | 192.3 (10.9 us) | 3.9x (step-5f B single: 115) |
+| iid, 16 requesters | 422.1 (79 us) | 863.5 (39 us) | 2.05x |
+| convoy, 16 requesters | 248.5 (135 us) | 696.2 (48 us) | 2.80x |
 | iid, 32 requesters | 546.7 (123 us) | 1041.2 (64 us) | 1.90x |
 | convoy, 32 requesters | 424.0 (158 us) | 765.5 (88 us) | 1.81x |
-| convoy, 64 requesters | 412.9 (325 us) | 580.2 (231 us) | 1.41x |
 | iid, 64 requesters | running (16 h cap) | running | |
-| iid, 16 requesters | 422.1 (79 us) | 863.5 (39 us) | 2.05x |
-| convoy, 16 requesters | 248.5 (135 us) | 696.2 | 2.80x |
+| convoy, 64 requesters | 412.9 (325 us) | 580.2 (231 us) | 1.41x |
 
 B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (34.7 → 36.4 GB/s over the window, 63 % of its
 peak) with twice the queries on it, while A stays flat. Per-channel maps `stage5h_heatmap_8x8-3D_both_uniform-convoy_32req-same-hardware.png`

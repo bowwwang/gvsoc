@@ -242,9 +242,9 @@
    "title": "Result: 8x8 numbers so far (same hardware, 64-query traces, all pass the reference check)",
    "bullets": [
     "**One requester**: A 49.8 GB/s (42 us), B 192.3 (10.9 us): 3.9x; the step-5f 8x8 B single was 115 — the scoreboard recovered the single to the 4x4 level although each owner runs 1.4 batches",
-    "**32 requesters**: iid A 547 / B **1041** (1.90x, window 123 → 64 us); convoy A 424 / B **766** (1.81x, 158 → 88 us)",
-    "**64 requesters**: convoy A 413 / B 580 (1.41x): B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (63 % of peak over the window), A stays flat; iid pair rerunning under a 16 h cap (its preload alone took 6 h: 134 MB of distinct rows through the simulated NoC)",
-    "16 requesters: running"
+    "**16 requesters**: iid A 422 / B **864** (2.05x, window 79 → 39 us); convoy A 249 / B **696** (2.80x, 135 → 48 us)",
+    "**32 requesters**: iid A 547 / B **1041** (1.90x, 123 → 64 us); convoy A 424 / B **766** (1.81x, 158 → 88 us)",
+    "**64 requesters**: convoy A 413 / B 580 (1.41x): B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (63 % of peak over the window), A stays flat; the iid pair is rerunning under a 16 h cap (its preload alone takes 6 h: 134 MB of distinct rows through the simulated NoC)"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware.png"
   },
@@ -261,6 +261,11 @@
     "**Job granularity at 8x8**: placement sweep on the traces (block size, topic-aware) and several queries per owner job",
     "**Harness**: a backdoor preload for the stacked channels (the iid 8x8 preload is 6 h of simulated NoC traffic)"
    ]
+  },
+  {
+   "title": "Backup: 8x8, 16 requesters, per-channel used/available (same hardware)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_heatmap_8x8-3D_both_uniform-convoy_16req-same-hardware.png",
+   "caption": "Over the window: A iid max 0.21 / mean 0.11, B iid 0.43 / 0.23; A convoy 0.23 / 0.07, B convoy 0.64 / 0.19. Half the requesters of the 32-requester maps: the same hot owners, lighter everywhere else"
   },
   {
    "title": "Backup: 8x8, 64 requesters, convoy: per-channel used/available",
