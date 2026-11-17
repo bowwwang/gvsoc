@@ -553,6 +553,25 @@ Even B is far from channel-bound at 8x8: the headroom is the per-job overhead an
 Run anatomy: the iid 64-requester preload (64 x 8,192 distinct rows, 134 MB through the simulated NoC) alone took over 6 h; the
 pair took 6.3 h (A) and 7.5 h (B) of wall time under a 16 h cap; convoy preloads in minutes (shared rows); the result phase is ~2.5 min per query.
 
+**Backdoor preload (harness, 2026-11-17)**: the preload images are now written through a timing-free backdoor bus straight into the
+stacked channels and the cluster TCDMs (`flex_cluster.py --preload-backdoor`, default 1, passed by `run.py` from
+`SSW_PRELOAD_BACKDOOR`; 0 restores the NoC preload); nothing of the preload crosses the data NoC, so it costs no simulated time
+and no trace lines. The points above were run with the NoC preload and are left as they are. Validation (stage `step5bd`, filed
+points rerun; every rerun passes the reference check with identical numerics and request counts):
+
+| point | NoC preload | backdoor | wall time |
+|---|---|---|---|
+| 4x4, one requester, B | 202.7 GB/s (10.3 us) | 201.8 (10.4 us) | 114 → 97 s |
+| 4x4, iid 16 requesters, B | 534.6 (62.8 us) | 528.3 (63.5 us) | 1165 → 328 s |
+| 8x8, iid 16 requesters, A | 422.1 (79.5 us) | 449.1 (74.7 us) | 3.2 h → 50 min |
+| 8x8, iid 16 requesters, B | 863.5 (38.9 us) | 847.5 (39.6 us) | 2.9 h → 53 min |
+
+B moves by 0.4–1.9 %; A at 8x8 by +6.4 %. A's rate is set by the per-request latency under contention at 64 open-page channels, and
+the different initial DRAM state (no preload writes: closed rows, another refresh phase) changes the request interleaving: the
+per-requester mean latencies move between −26 % and +10 %, the activates per channel by up to 729 of ~1,250, with no uniform
+direction. So the numbers of a series are comparable only within one preload mode (the 8x8 series above is NoC-preload throughout),
+and A's 8x8 numbers carry an initial-state sensitivity of several per cent that B does not have.
+
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
 engine in the plan (unbounded in the model; the busiest owner's queues never exceeded a job's worth), and the broadcast of

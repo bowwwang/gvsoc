@@ -259,7 +259,17 @@
     "**8x8 close-out done** (this deck: 1 / 16 / 32 / 64 requesters, iid and convoy, A and B on the same hardware); next: where the 8x8 time goes (job overhead vs merge) from a markers run",
     "**Scoreboard cost model**: bounded queues with back-pressure, dispatch and wake-up latency, descriptor-in-TCDM commands; then the RTL command-buffering question",
     "**Job granularity at 8x8**: placement sweep on the traces (block size, topic-aware) and several queries per owner job",
-    "**Harness**: backdoor preload implemented 2026-11-17 (the preload images are written timing-free straight into the channels and TCDMs, no NoC traffic: the iid 8x8 preload was 6 h of simulated NoC traffic); validation reruns of filed points in flight"
+    "**Harness**: backdoor preload implemented and validated 2026-11-17 (preload images written timing-free straight into the channels and TCDMs): 8x8 points 3.2 h → 50 min; B within 2 %, A at 8x8 +6 % = initial-DRAM-state sensitivity of a latency-bound run (backup slide); series stay within one preload mode"
+   ]
+  },
+  {
+   "title": "Backup: harness — backdoor preload, validation (2026-11-17)",
+   "bullets": [
+    "**Before**: one timed, fully traced 256-B write per row through the data NoC from tile (0,0); the iid 8x8 preload (134 MB) took > 6 h of wall time, 157 M trace lines",
+    "**Now** (`--preload-backdoor`, default 1): the loader issues timing-free (debug) writes on a plain router straight into each cluster's stacked channel (DRAMSys backdoor) and TCDM; no NoC traffic, no simulated time; `SSW_PRELOAD_BACKDOOR=0` restores the old path. No C++ change",
+    "**Validation** (filed points rerun, all pass with identical numerics): 4x4 single B 202.7 → 201.8 GB/s; 4x4 iid 16 B 534.6 → 528.3 (1165 → 328 s); 8x8 iid 16 B 863.5 → 847.5 (2.9 h → 53 min); 8x8 iid 16 A 422.1 → **449.1** (3.2 h → 50 min)",
+    "**The A shift is initial-state sensitivity, not a speed-up**: A's rate is the per-request latency under contention at 64 open-page channels; with no preload writes (closed rows, another refresh phase) the request interleaving changes — per-requester latencies −26 % … +10 %, activates per channel up to ±729 of ~1,250. B (owner throughput) moves 0.4–1.9 %",
+    "**Rule**: compare only within one preload mode (the 8x8 series is NoC-preload throughout); A's 8x8 numbers carry a few per cent of initial-state uncertainty. Option: rerun the 8x8 series with the backdoor (~10 h) for a second realisation of every point"
    ]
   },
   {
