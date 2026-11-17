@@ -171,3 +171,5 @@ Kept outside the convention: `README.md`, `results/*.csv` (the tables of all run
 | (new 2026-11-16) `ks_pf_s9_b_single` rerun | `step5_dataflow_b/stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_without-scoreboard.*` |
 | (new 2026-11-16) `ks_pf2_s9_b_single` (trace_stages=2) | `step5_dataflow_b/stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_without-scoreboard-core0-fine.*` |
 | (new 2026-11-16) `sb_pf2_s9_b_single` (trace_stages=2, scoreboard kernel) | `step5_dataflow_b/stage5h_{trace,gantt,table}_4x4-3D_MulticastQuery_single_with-scoreboard-core0-fine.*` |
+| (new 2026-11-16) `m8sb_pf_s9_b_single` (8x8, scoreboard kernel, q64 trace) | `step5_dataflow_b/stage5h_{trace,gantt,table}_8x8-3D_MulticastQuery_single_with-scoreboard.*` |
+| (new 2026-11-16) `m8sb_pf_s9_a_single` (8x8, dataflow A on the same hardware, q64 trace) | `step5_dataflow_b/stage5h_{trace,gantt,table}_8x8-3D_SparseGather_single_same-hardware.*` |

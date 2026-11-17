@@ -237,6 +237,18 @@ def stage_points(stage):
             pts.append((m8d2, point(f'step5/m8d2_s9_a_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', ctx_mult=64)))
             pts.append((m8d2, point(f'step5/m8d2_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=3, ctx_mult=64)))
         pts.append((m8d2, point('step5/m8d2_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=32, requesters=32, attn='v3', dataflow='B', control_core=1, ndesc=3, trace_stages=1, ctx_mult=64)))
+    elif stage == 'step5m8sb':
+        # 8x8 with the scoreboard kernel (2026-11-16): A and B on the same hardware (variant _m8_s9p0_d2_sb; the unit is
+        # idle for A), 64-query traces (T..._q64: the 32-query traces extended, same first 32 queries), 64 and 32 requesters;
+        # B at 64 owners keeps the three-slot ring (TCDM). Run order = priority: 64-requester iid A / iid B / convoy B first.
+        m8sb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1}
+        B = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        pts.append((m8sb, point('step5/m8sb_pf_s9_a_single/t0', 'mem3d', 'T1024k_rl64_s1_q64', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, ctx_mult=64)))
+        pts.append((m8sb, point('step5/m8sb_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1_q64', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, ctx_mult=64, **B)))
+        for n in (64, 32, 16):
+            for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1_q64'), ('topic', 'T1024k_rl64_s1_q64')):
+                pts.append((m8sb, point(f'step5/m8sb_s9_a_3d_{qtag}_r{n}/t0', 'mem3d', trace, rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64)))
+                pts.append((m8sb, point(f'step5/m8sb_s9_b_3d_{qtag}_r{n}/t0', 'mem3d', trace, rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64, **B)))
     elif stage == 'step5ks':
         # step 5g (2026-11-13): K/V split descriptors in dataflow B (K.Q^T from the K rows alone, V -> V^T once the V rows
         # land), control-core kernel with the second engine (variant _s9p0_d2), four-slot ring
@@ -386,7 +398,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
