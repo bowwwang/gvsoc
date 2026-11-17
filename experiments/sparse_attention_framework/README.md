@@ -527,11 +527,11 @@ batch up front and nothing afterwards; the stream (6.8 us, channel-bound) is the
 posted-store count (13 stores for a RedMule command, 9 for a transpose, ~7 per descriptor): a command block in TCDM would
 cut the burst to roughly a third.
 
-**8x8 with the scoreboard kernel** (stage `step5m8sb`, 2026-11-16/17, in progress): both dataflows on the same 8x8 hardware
+**8x8 with the scoreboard kernel** (stage `step5m8sb`, 2026-11-16/17, complete): both dataflows on the same 8x8 hardware
 (variant `_m8_s9p0_d2_sb`; the unit is idle for A), 64-query traces `T1024k_rl64_{qrl1_,}s1_q64` (a new world sample, not an
 extension of the 32-query traces), position-striped 512-token blocks, 1 / 16 / 32 / 64 requesters. On the traces a query's
 4,096 top-k rows touch 46 of the 64 owners with 88 rows each (1.4 batches); the convoy imbalance over all queries is 4.0x.
-Results so far (all pass the reference check; `results.csv` rows `step5/m8sb_*`; chart
+Results (all pass the reference check; `results.csv` rows `step5/m8sb_*`; chart
 `stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware.png`):
 
 | 8x8, same hardware | A | B (scoreboard) | B/A |
@@ -541,15 +541,17 @@ Results so far (all pass the reference check; `results.csv` rows `step5/m8sb_*`;
 | convoy, 16 requesters | 248.5 (135 us) | 696.2 (48 us) | 2.80x |
 | iid, 32 requesters | 546.7 (123 us) | 1041.2 (64 us) | 1.90x |
 | convoy, 32 requesters | 424.0 (158 us) | 765.5 (88 us) | 1.81x |
-| iid, 64 requesters | running (16 h cap) | running | |
+| iid, 64 requesters | 857.9 (156 us) | 1191.6 (113 us) | 1.39x |
 | convoy, 64 requesters | 412.9 (325 us) | 580.2 (231 us) | 1.41x |
 
-B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (34.7 → 36.4 GB/s over the window, 63 % of its
-peak) with twice the queries on it, while A stays flat. Per-channel maps `stage5h_heatmap_8x8-3D_both_uniform-convoy_32req-same-hardware.png`
+The iid series keeps scaling for both dataflows: A 422 → 547 → 858, B 864 → 1041 → 1192 (1.39x at 64 requesters, window 113 us,
+hot channel 24.7 GB/s). B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (34.7 → 36.4 GB/s over
+the window, 63 % of its peak) with twice the queries on it, while A stays flat. Per-channel maps `stage5h_heatmap_8x8-3D_both_uniform-convoy_32req-same-hardware.png`
 (over the window: A iid 0.23 max / 0.15 mean, B iid 0.44 / 0.28; convoy A 0.33 / 0.12, B 0.60 / 0.21) and
-`..._convoy_64req-same-hardware.png`. Even B is far from channel-bound at 8x8: the headroom is the per-job overhead and the merge.
-Run anatomy: the iid 64-requester preload (64 x 8,192 distinct rows, 134 MB through the simulated NoC) alone took over 6 h and
-the pair was restarted under a 16 h cap; convoy preloads in minutes (shared rows); the result phase is ~2.5 min per query.
+`..._64req-same-hardware.png` (64 requesters: A iid 0.31 / 0.23, B iid 0.43 / 0.32; A convoy 0.45 / 0.11, B convoy 0.63 / 0.16).
+Even B is far from channel-bound at 8x8: the headroom is the per-job overhead and the merge.
+Run anatomy: the iid 64-requester preload (64 x 8,192 distinct rows, 134 MB through the simulated NoC) alone took over 6 h; the
+pair took 6.3 h (A) and 7.5 h (B) of wall time under a 16 h cap; convoy preloads in minutes (shared rows); the result phase is ~2.5 min per query.
 
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
