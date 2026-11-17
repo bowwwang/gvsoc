@@ -283,6 +283,18 @@ def stage_points(stage):
         for qtag, trace in (('qiid', 'T1024k_rl64_qrl1_s1'), ('topic', 'T1024k_rl64_s1')):
             pts.append((s9d2sb, point(f'step5/sb_s9_b_3d_{qtag}_full/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)))
         pts.append((s9d2sb, point('step5/sb_pf_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1, trace_stages=1)))
+    elif stage == 'step5bd':
+        # Backdoor preload validation (2026-11-17): filed points rerun with the preload written through the timing-free
+        # backdoor bus (the default from now on; SSW_PRELOAD_BACKDOOR=0 restores the NoC preload). Compare rate, window,
+        # hot channel and the checks with the NoC-preload records (sb_pf_s9_b_single, sb_s9_b_3d_qiid_full, m8sb_*_qiid_r16).
+        s9d2sb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1}
+        m8sb = dict(s9d2sb, mesh=8)
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        pts.append((s9d2sb, point('step5/bd_sb_pf_s9_b_single/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, **B4)))
+        pts.append((s9d2sb, point('step5/bd_sb_s9_b_3d_qiid_full/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, attn='v3', **B4)))
+        pts.append((m8sb, point('step5/bd_m8sb_s9_a_3d_qiid_r16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64)))
+        pts.append((m8sb, point('step5/bd_m8sb_s9_b_3d_qiid_r16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, **B8)))
     else:
         raise ValueError(stage)
     return pts
@@ -398,7 +410,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
