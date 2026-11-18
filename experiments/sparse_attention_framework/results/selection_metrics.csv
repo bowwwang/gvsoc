@@ -1,0 +1,6 @@
+trace,owners,queries,load_skew,n_eff,idle_owners,top_quarter_share,owners_per_query,rows_per_query_owner,max_rows_per_query_owner,query_peak,mean_run,runs_of_4,runs_ge_8,runs_ge_32
+synthetic_1M_4x4_share0.25_owners16_peak2.4_seed1_q64,16,16,1.382,15.7,0,0.303,16.0,256.0,608.0,2.375,21.2,0.072,0.928,0.637
+synthetic_1M_4x4_share0.7_owners16_peak2.4_seed1_q64,16,16,3.155,7.9,0,0.682,16.0,256.0,1113.8,4.351,20.3,0.078,0.922,0.623
+synthetic_1M_4x4_share0.25_owners16_peak6_seed1_q64,16,16,1.901,13.6,0,0.394,16.0,256.0,1516.0,5.922,21.0,0.073,0.927,0.633
+T1024k_rl64_qrl1_s1,16,16,1.225,15.8,0,0.288,15.8,260.3,582.0,2.233,22.7,0.062,0.938,0.655
+T1024k_rl64_s1,16,16,2.645,11.6,0,0.431,16.0,256.0,677.0,2.645,20.0,0.037,0.963,0.51
