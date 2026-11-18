@@ -319,6 +319,7 @@ def stage_points(stage):
             pts.append((s9d2sb, point(f'step6/4x4_A_{tag}_seed1_r16/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3')))
             pts.append((s9d2sb, point(f'step6/4x4_B_{tag}_seed1_r16/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', **B4)))
         pts.append((s9d2sb, point('step6/4x4_A_lsa-iid_seed1_r16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3')))
+        pts.append((s9d2sb, point('step6/4x4_B_lsa-iid_seed1_r16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **B4)))   # the real-trace B reference with the backdoor preload (the filed one is NoC-preload)
     elif stage in ('step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req'):
         # Step 6 phases 1-2 (2026-11-18): the KV selection distribution sweep on the 8x8, one factor at a time around the base
         # shape of the real iid trace (46 owners per query, query peak 4.1, uniform hot-owner share 0.25 on 16 of 64 owners):

@@ -601,3 +601,35 @@ engine in the plan (unbounded in the model; the busiest owner's queues never exc
 counter changes to four engines. The kernel uses six counters and never more than three conditions per command.
 Next: shorten the open burst (a descriptor/command block the engines read from TCDM instead of per-register stores), let the
 merge GEMMs bypass the owner's queue (a second queue or a priority bit), and the 8x8 runs with this kernel.
+
+## Step 6 — KV selection distribution sweep (2026-11-18 → , plan: KB `DISCUSSION_2026-11-18_skew-sweep-plan.md`)
+
+Instead of two named query sets, the selection distribution is described by three numbers **measured on the selection
+list** for the queries actually run (`experiments/common/saf_selection_metrics.py`, `results/selection_metrics.csv`; striped
+512-token blocks, owner = block mod N, window and sinks excluded): the **load skew** (busiest owner's rows / mean over the query
+set), the **owners per query** (rows per owner job = 4,096 / owners) and the **query peak** (busiest owner of one query / that
+query's mean over its owners). Lists are made by a direct generator with one settable factor per number
+(`scripts/sparse_attention_framework/synthetic_selection.py`: hot-owner share p on a quarter of the owners spread over the mesh →
+load skew; owners per query; a Zipf rank split → query peak), with the row locality sampled from a real trace's run-length
+histogram (the stage-1 lists come in long runs: mean 23–28 positions, 94–95 % of rows in runs of 8 or more) and sorted by
+position. The stage-1 LSA traces are the real-world reference points on the same axes. Records in `step6_selection_distribution/`
+(`stage6_line_{mesh}-3D_both_{hot-share|owners-per-query|query-peak}-sweep_{n}req-backdoor-preload.png`: rate vs the measured
+factor for A, B and the harness's static bound, B/A below, real traces hollow); points `step6/{4x4|8x8}_{A|B}_share{p}_owners{F}_peak{S_q}_seed{n}_r{requesters}`
+in `results.csv`; all with the backdoor preload.
+
+**Phase 0 — 4x4 flow validation (16 owners, 16 requesters), DONE 2026-11-18.** Base = the real 4x4 iid trace's shape (all 16
+owners per query, query peak 2.4, uniform share); every point passes the reference check:
+
+| 4x4, 16 requesters | load skew | query peak | A | B | B/A | bound | A / bound | B / bound |
+|---|---|---|---|---|---|---|---|---|
+| synthetic base (share 0.25, peak 2.4) | 1.08 | 2.4 | 344.4 | 568.3 | 1.65x | 852 | 0.40 | 0.67 |
+| real iid trace (reference) | 1.23 | 2.2 | 369.9 | 528.3 | 1.43x | 894 | 0.41 | 0.59 |
+| hot-owner share 0.7 (4 of 16 owners) | 3.22 | 4.8 | 146.6 | 226.9 | 1.55x | 424 | 0.35 | 0.53 |
+| query peak 6 | 1.56 | 5.9 | 342.2 | 429.7 | 1.26x | 609 | 0.56 | 0.71 |
+
+Readings: (1) the flow holds end to end (generator → metrics → harness audits → plotter), and the synthetic base reproduces the
+real trace within the per-point sensitivity found in step 5h (A −7 %, B +8 %; both at 40 % / 59–67 % of the bound). (2) The
+hot-owner share moves both dataflows alike: from skew 1.08 to 3.22 A and B both fall 2.4x while the bound halves, so both lose
+efficiency against the bound and B/A stays 1.55–1.65x. (3) The query peak is B's lever and not A's: from peak 2.4 to 5.9 A is
+unchanged (344 → 342) while B loses 24 % (568 → 430) and B/A falls to 1.26x — the requester's merge waits for the slowest owner
+of each query. Wall time 6–9 min per point.
