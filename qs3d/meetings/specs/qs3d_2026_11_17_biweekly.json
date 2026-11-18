@@ -244,7 +244,8 @@
     "**One requester**: A 49.8 GB/s (42 us), B 192.3 (10.9 us): 3.9x; the step-5f 8x8 B single was 115 — the scoreboard recovered the single to the 4x4 level although each owner runs 1.4 batches",
     "**16 requesters**: iid A 422 / B **864** (2.05x, window 79 → 39 us); convoy A 249 / B **696** (2.80x, 135 → 48 us)",
     "**32 requesters**: iid A 547 / B **1041** (1.90x, 123 → 64 us); convoy A 424 / B **766** (1.81x, 158 → 88 us)",
-    "**64 requesters**: iid A 858 / B **1192** (1.39x, window 156 → 113 us); convoy A 413 / B 580 (1.41x): B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (63 % of peak over the window), A stays flat; the iid series keeps scaling for both (B 864 → 1041 → 1192)"
+    "**64 requesters**: iid A 858 / B **1192** (1.39x, window 156 → 113 us); convoy A 413 / B 580 (1.41x): B's convoy rate falls from 32 to 64 requesters as the hot owner's channel saturates (63 % of peak over the window), A stays flat; the iid series keeps scaling for both (B 864 → 1041 → 1192)",
+    "**Second realisation** (the whole series rerun with the backdoor preload, 2026-11-18): B within ±2.4 %, A within −3.4 … +6.5 % (three A points at +6.4 %); B/A 1.89–2.64x at 16, 1.83–1.88x at 32, 1.40–1.42x at 64 requesters — every conclusion holds in both realisations (backup chart)"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware.png"
   },
@@ -259,7 +260,7 @@
     "**8x8 close-out done** (this deck: 1 / 16 / 32 / 64 requesters, iid and convoy, A and B on the same hardware); next: where the 8x8 time goes (job overhead vs merge) from a markers run",
     "**Scoreboard cost model**: bounded queues with back-pressure, dispatch and wake-up latency, descriptor-in-TCDM commands; then the RTL command-buffering question",
     "**Job granularity at 8x8**: placement sweep on the traces (block size, topic-aware) and several queries per owner job",
-    "**Harness**: backdoor preload implemented and validated 2026-11-17 (preload images written timing-free straight into the channels and TCDMs): 8x8 points 3.2 h → 50 min; B within 2 %, A at 8x8 +6 % = initial-DRAM-state sensitivity of a latency-bound run (backup slide); series stay within one preload mode"
+    "**Harness**: backdoor preload implemented and validated 2026-11-17 (preload images written timing-free straight into the channels and TCDMs): 8x8 points 3.2 h → 50 min; the whole 8x8 series rerun with it (2026-11-18) bounds the initial-state sensitivity: B ±2.4 %, A up to +6.5 %; new series use the backdoor"
    ]
   },
   {
@@ -269,8 +270,13 @@
     "**Now** (`--preload-backdoor`, default 1): the loader issues timing-free (debug) writes on a plain router straight into each cluster's stacked channel (DRAMSys backdoor) and TCDM; no NoC traffic, no simulated time; `SSW_PRELOAD_BACKDOOR=0` restores the old path. No C++ change",
     "**Validation** (filed points rerun, all pass with identical numerics): 4x4 single B 202.7 → 201.8 GB/s; 4x4 iid 16 B 534.6 → 528.3 (1165 → 328 s); 8x8 iid 16 B 863.5 → 847.5 (2.9 h → 53 min); 8x8 iid 16 A 422.1 → **449.1** (3.2 h → 50 min)",
     "**The A shift is initial-state sensitivity, not a speed-up**: A's rate is the per-request latency under contention at 64 open-page channels; with no preload writes (closed rows, another refresh phase) the request interleaving changes — per-requester latencies −26 % … +10 %, activates per channel up to ±729 of ~1,250. B (owner throughput) moves 0.4–1.9 %",
-    "**Rule**: compare only within one preload mode (the 8x8 series is NoC-preload throughout); A's 8x8 numbers carry a few per cent of initial-state uncertainty. Option: rerun the 8x8 series with the backdoor (~10 h) for a second realisation of every point"
+    "**Done 2026-11-18**: the whole 8x8 series rerun with the backdoor (26 h vs 46 h summed): B within ±2.4 %, A within −3.4 … +6.5 %, B/A ratios within 0.16x, per-channel maps indistinguishable; two reruns of the same configuration are identical (deterministic model), so the spread is the initial DRAM state alone. Rule: compare within one preload mode; new series use the backdoor"
    ]
+  },
+  {
+   "title": "Backup: 8x8, two realisations of every point (NoC preload vs backdoor preload)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step5_dataflow_b/stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware-two-preload-realisations.png",
+   "caption": "Filled = NoC preload (the series of record), hatched = backdoor preload (2026-11-18). Same hardware, same traces, same kernels; the only difference is the initial DRAM state. B within ±2.4 %, A within −3.4 … +6.5 %"
   },
   {
    "title": "Backup: 8x8, 16 requesters, per-channel used/available (same hardware)",

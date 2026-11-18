@@ -572,6 +572,29 @@ per-requester mean latencies move between −26 % and +10 %, the activates per c
 direction. So the numbers of a series are comparable only within one preload mode (the 8x8 series above is NoC-preload throughout),
 and A's 8x8 numbers carry an initial-state sensitivity of several per cent that B does not have.
 
+**Second realisation of the 8x8 series (backdoor preload, 2026-11-18; stage `step5m8bd`, points `m8bd_*`)**: all 14 points rerun
+with the backdoor preload, all pass; the two 16-requester iid points reproduce the validation reruns bit for bit (the model is
+deterministic: the only difference to the NoC-preload series is the initial DRAM state). Chart
+`stage5h_bar_8x8-3D_both_uniform-convoy_1-16-32-64req-same-hardware-two-preload-realisations.png` (filled = NoC preload, hatched =
+backdoor), maps `stage5h_heatmap_8x8-3D_both_uniform-convoy_{16,32,64}req-same-hardware-backdoor-preload.png`:
+
+| 8x8, same hardware | A, NoC preload | A, backdoor | B, NoC preload | B, backdoor | B/A, NoC / backdoor |
+|---|---|---|---|---|---|
+| one requester (one query) | 49.8 | 50.3 (+1.0 %) | 192.3 | 192.2 (−0.1 %) | 3.9x / 3.8x |
+| iid, 16 requesters | 422.1 | 449.1 (+6.4 %) | 863.5 | 847.5 (−1.9 %) | 2.05x / 1.89x |
+| convoy, 16 requesters | 248.5 | 264.5 (+6.4 %) | 696.2 | 698.0 (+0.3 %) | 2.80x / 2.64x |
+| iid, 32 requesters | 546.7 | 582.4 (+6.5 %) | 1041.2 | 1066.7 (+2.4 %) | 1.90x / 1.83x |
+| convoy, 32 requesters | 424.0 | 409.6 (−3.4 %) | 765.5 | 769.1 (+0.5 %) | 1.81x / 1.88x |
+| iid, 64 requesters | 857.9 | 845.4 (−1.5 %) | 1191.6 | 1196.8 (+0.4 %) | 1.39x / 1.42x |
+| convoy, 64 requesters | 412.9 | 413.7 (+0.2 %) | 580.2 | 577.8 (−0.4 %) | 1.41x / 1.40x |
+
+B moves within ±2.4 % and A within −3.4 … +6.5 % (the three +6.4 % points are A at 16 requesters and A iid at 32; at 64 requesters
+A is within 1.5 %), so the per-point uncertainty from the initial state is about ±3 % for B and ±6 % for A, and the B/A ratios hold
+within 0.16x. Every conclusion of the series (iid scaling for both dataflows, convoy B saturating from 32 to 64, A flat on convoy)
+holds in both realisations. The per-channel maps are indistinguishable (same hot channels, same window maxima within 0.02). Wall time
+of the 14 points: 46 h summed with the NoC preload, 26 h with the backdoor (the 64-requester points 2.9–3.4 h each). From here on
+new series use the backdoor preload; the NoC-preload series stays the one of record for the numbers quoted above.
+
 **Cost of the unit in the model** (for the hardware discussion): eight 32-bit counters, three condition registers per core,
 one held read per core, three condition registers plus a flag/tag register per engine command, a 64-deep wait queue per DMA
 engine in the plan (unbounded in the model; the busiest owner's queues never exceeded a job's worth), and the broadcast of
