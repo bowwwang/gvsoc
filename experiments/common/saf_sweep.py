@@ -319,6 +319,20 @@ def stage_points(stage):
             pts.append((s9d2sb, point(f'step6/4x4_A_{tag}_seed1_r16/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3')))
             pts.append((s9d2sb, point(f'step6/4x4_B_{tag}_seed1_r16/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', **B4)))
         pts.append((s9d2sb, point('step6/4x4_A_lsa-iid_seed1_r16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3')))
+    elif stage in ('step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req'):
+        # Step 6 phases 1-2 (2026-11-18): the KV selection distribution sweep on the 8x8, one factor at a time around the base
+        # shape of the real iid trace (46 owners per query, query peak 4.1, uniform hot-owner share 0.25 on 16 of 64 owners):
+        # hot-owner share {0.25, 0.55, 0.85}, owners per query {16, 46, 64}, query peak {1, 4.1, 16}; A and B on the series
+        # hardware, backdoor preload; 64 requesters first (phase 1), then 32 and 16 (phase 2; the metrics are measured on the
+        # first 32 / 16 queries). Record word per factor: hot-share-sweep, owners-per-query-sweep, query-peak-sweep.
+        n = int(stage.split('_')[2][:-3])
+        m8sb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        for tag in ('share0.25_owners46_peak4.1', 'share0.55_owners46_peak4.1', 'share0.85_owners46_peak4.1',
+                    'share0.25_owners16_peak4.1', 'share0.25_owners64_peak4.1', 'share0.25_owners46_peak1', 'share0.25_owners46_peak16'):
+            trace = f'synthetic_1M_8x8_{tag}_seed1_q64'
+            pts.append((m8sb, point(f'step6/8x8_A_{tag}_seed1_r{n}/t0', 'mem3d', trace, rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64)))
+            pts.append((m8sb, point(f'step6/8x8_B_{tag}_seed1_r{n}/t0', 'mem3d', trace, rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64, **B8)))
     else:
         raise ValueError(stage)
     return pts
@@ -434,7 +448,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
