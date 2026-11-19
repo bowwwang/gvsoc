@@ -341,6 +341,22 @@ def stage_points(stage):
         B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
         for tag in ('share0.25_owners46_peak4.1', 'share0.25_owners46_peak16'):
             pts.append((m8sb, point(f'step6/8x8_B_{tag}_seed1_r16_markers/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, trace_stages=1, **B8)))
+    elif stage == 'step6_write_burst_check':
+        # Validation of the NoC write-path fix (2026-11-19, KB DISCUSSION_2026-11-19_remote-write-serialisation.md §0): variant
+        # _wb = a plain write is one burst with one address flit (before: per-beat bursts, two wide flits per 64 B). Points that
+        # repeat filed runs for a before/after: the 8x8 single-requester B (filed m8bd_pf_s9_b_single 192.2 GB/s, 10.9 us), the
+        # two 16-requester marker runs, the 8x8 base B at 64 requesters (1304.6), and the 4x4 quick pair + A base.
+        m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1}
+        s9wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        pts.append((m8wb, point('step6/8x8_B_single_markers_whole-burst/t0', 'mem3d', 'T1024k_rl64_s1_q64', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, ctx_mult=64, **B8)))
+        for tag in ('share0.25_owners46_peak4.1', 'share0.25_owners46_peak16'):
+            pts.append((m8wb, point(f'step6/8x8_B_{tag}_seed1_r16_markers_whole-burst/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, ctx_mult=64, **B8)))
+        pts.append((m8wb, point('step6/8x8_B_share0.25_owners46_peak4.1_seed1_r64_whole-burst/t0', 'mem3d', 'synthetic_1M_8x8_share0.25_owners46_peak4.1_seed1_q64', rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, **B8)))
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step6/4x4_B_{tag}_seed1_r16_whole-burst/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **B4)))
+        pts.append((s9wb, point('step6/4x4_A_share0.25_owners16_peak2.4_seed1_r16_whole-burst/t0', 'mem3d', 'synthetic_1M_4x4_share0.25_owners16_peak2.4_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3')))
     else:
         raise ValueError(stage)
     return pts
@@ -456,7 +472,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
