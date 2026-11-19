@@ -26,16 +26,19 @@ def main():
     ap.add_argument('out'); ap.add_argument('--mesh', default='8x8'); ap.add_argument('--requesters', type=int, default=64)
     ap.add_argument('--axis', choices=list(AXIS), required=True)
     ap.add_argument('--lsa', nargs='*', default=[], help='TAG=TRACE reference points (results rows step6/{mesh}_{A|B}_{TAG}_seed1_r{req})')
+    ap.add_argument('--ref', nargs=4, action='append', default=[], metavar=('TAG', 'TRACE', 'A_POINT', 'B_POINT'),
+                    help='reference point with explicit results rows (e.g. the step-5 backdoor series on the real traces)')
     ap.add_argument('--title', default=None)
     a = ap.parse_args()
     owners = 16 if a.mesh == '4x4' else 64
     res = {r['point']: r for r in csv.DictReader((ROOT / 'results/results.csv').open())}
     met = {(r['trace'], int(r['owners']), int(r['queries'])): r for r in csv.DictReader((ROOT / 'results/selection_metrics.csv').open())}
     xkey, xlabel, factor = AXIS[a.axis]
-    def lookup(tag, trace):
+    def lookup(tag, trace, points=None):
         out = {}
         for df in 'AB':
-            r = res.get(f'step6/{a.mesh}_{df}_{tag}_seed1_r{a.requesters}/t0')
+            key = points[df] if points else f'step6/{a.mesh}_{df}_{tag}_seed1_r{a.requesters}/t0'
+            r = res.get(key)
             if r and r.get('attn_pass') == 'True':
                 out[df] = (float(r['agg_gbps']), float(r['static_bound_gbps']))
         m = met.get((trace, owners, a.requesters))
@@ -51,6 +54,10 @@ def main():
     for spec in a.lsa:
         tag, trace = spec.split('=')
         x, vals = lookup(tag, trace)
+        if x is not None and vals:
+            series.append((x, vals, tag, True))
+    for tag, trace, pa, pb in a.ref:
+        x, vals = lookup(tag, trace, {'A': pa, 'B': pb})
         if x is not None and vals:
             series.append((x, vals, tag, True))
     series.sort(key=lambda s: s[0])
