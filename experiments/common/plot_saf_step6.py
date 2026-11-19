@@ -35,6 +35,7 @@ def main():
     ap.add_argument('--ref', nargs=4, action='append', default=[], metavar=('TAG', 'TRACE', 'A_POINT', 'B_POINT'),
                     help='reference point with explicit results rows (e.g. the step-5 backdoor series on the real traces)')
     ap.add_argument('--title', default=None)
+    ap.add_argument('--b-suffix', default='', help="suffix of the B point names, e.g. _whole-burst (B re-measured with one address flit per write burst, step 7 I0)")
     a = ap.parse_args()
     owners = 16 if a.mesh == '4x4' else 64
     res = {r['point']: r for r in csv.DictReader((ROOT / 'results/results.csv').open())}
@@ -43,7 +44,7 @@ def main():
     def lookup(tag, trace, points=None):
         out = {}
         for df in 'AB':
-            key = points[df] if points else f'step6/{a.mesh}_{df}_{tag}_seed1_r{a.requesters}/t0'
+            key = points[df] if points else f"step6/{a.mesh}_{df}_{tag}_seed1_r{a.requesters}{a.b_suffix if df == 'B' else ''}/t0"
             r = res.get(key)
             if r and r.get('attn_pass') == 'True':
                 out[df] = (float(r['agg_gbps']), float(r['static_bound_gbps']))

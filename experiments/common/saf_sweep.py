@@ -341,6 +341,27 @@ def stage_points(stage):
         B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
         for tag in ('share0.25_owners46_peak4.1', 'share0.25_owners46_peak16'):
             pts.append((m8sb, point(f'step6/8x8_B_{tag}_seed1_r16_markers/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, trace_stages=1, **B8)))
+    elif stage in ('step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req'):
+        # Step-6 B points re-measured with the corrected write path (2026-11-19, KB DISCUSSION_2026-11-19_remote-write-serialisation.md
+        # §5 item 4): the same traces and settings as step6_4x4 / step6_8x8_*req, variant _wb, point names with _whole-burst; the
+        # A points stay (reads are untouched: the 44 owners' jobs of the single-requester trace were identical before and after).
+        # 8x8 at 64 requesters also re-measures B on the real traces (iid, convoy) for the charts' reference points.
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        if stage.endswith('4x4'):
+            s9wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1}
+            for tag in ('share0.25_owners16_peak2.4', 'share0.7_owners16_peak2.4', 'share0.25_owners16_peak6'):
+                pts.append((s9wb, point(f'step6/4x4_B_{tag}_seed1_r16_whole-burst/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **B4)))
+            pts.append((s9wb, point('step6/4x4_B_lsa-iid_seed1_r16_whole-burst/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **B4)))
+        else:
+            n = int(stage.split('_')[4][:-3])
+            m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1}
+            for tag in ('share0.25_owners46_peak4.1', 'share0.55_owners46_peak4.1', 'share0.85_owners46_peak4.1',
+                        'share0.25_owners16_peak4.1', 'share0.25_owners64_peak4.1', 'share0.25_owners46_peak1', 'share0.25_owners46_peak16'):
+                pts.append((m8wb, point(f'step6/8x8_B_{tag}_seed1_r{n}_whole-burst/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64, **B8)))
+            if n == 64:
+                for word, trace in (('iid', 'T1024k_rl64_qrl1_s1_q64'), ('convoy', 'T1024k_rl64_s1_q64')):
+                    pts.append((m8wb, point(f'step6/8x8_B_lsa-{word}_seed1_r64_whole-burst/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, **B8)))
     elif stage == 'step6_write_burst_check':
         # Validation of the NoC write-path fix (2026-11-19, KB DISCUSSION_2026-11-19_remote-write-serialisation.md §0): variant
         # _wb = a plain write is one burst with one address flit (before: per-beat bursts, two wide flits per 64 B). Points that
@@ -472,7 +493,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
