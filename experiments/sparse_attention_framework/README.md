@@ -698,4 +698,16 @@ The requester's own job is now the last one: its K/V row reads wait at its tile 
 the data rate and are served by the egress bridge in arrival order (the RTL has separate AR and AW/W channels and parallel
 TCDM/channel targets) — proposed as model item I0b in the plan. The 16-requester base and query-peak-16 marker points had
 already passed with the change (+3.0 % and +0.1 %; their mailbox is aligned, so the straddling flit never occurred there);
-the 64-requester base point, a rerun of the 16-requester base point on the fixed models and the 4x4 group are running.
+the 16-requester base point rerun on the fixed models is bit-identical (887.7 GB/s). The 4x4 group (run first, the user's
+rule for model edits from now on) passes the reference check on all four B points, with the small gains expected where the
+returns do not converge on one tile:
+
+| 4x4, 16 requesters, B | per-beat bursts | one header per burst |
+|---|---|---|
+| base (share 0.25, 16 owners per query, peak 2.4) | 568.3 GB/s | 573.7 GB/s (+0.9 %) |
+| hot-owner share 0.7 | 226.9 GB/s | 227.0 GB/s (+0.0 %) |
+| query peak 6 | 429.7 GB/s | 433.5 GB/s (+0.9 %) |
+| real iid trace | 528.3 GB/s | 536.7 GB/s (+1.6 %) |
+
+The 64-requester 8x8 base point is running; then every step-6 B point is re-measured with the corrected write path
+(stages `step6_whole_burst_*`, point names with `_whole-burst`; the A points stay since reads are untouched).
