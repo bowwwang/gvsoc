@@ -633,3 +633,31 @@ hot-owner share moves both dataflows alike: from skew 1.08 to 3.22 A and B both 
 efficiency against the bound and B/A stays 1.55–1.65x. (3) The query peak is B's lever and not A's: from peak 2.4 to 5.9 A is
 unchanged (344 → 342) while B loses 24 % (568 → 430) and B/A falls to 1.26x — the requester's merge waits for the slowest owner
 of each query. Wall time 6–9 min per point.
+
+**Phase 1 — 8x8, 64 requesters (64 owners), DONE 2026-11-19.** Base = the real 8x8 iid trace's shape (46 owners per query, query
+peak 4.1, uniform share); one factor at a time, three levels each; every point passes; 2.6–3.5 h per point, 15 h for the 14 runs
+with three in parallel. Charts `stage6_line_8x8-3D_both_{hot-share,owners-per-query,query-peak}-sweep_64req-backdoor-preload.png`
+(the real traces hollow, from the step-5 backdoor series):
+
+| 8x8, 64 requesters | load skew | owners/query | query peak | A | B | B/A | bound | A / bound | B / bound |
+|---|---|---|---|---|---|---|---|---|---|
+| base (share 0.25, 46 owners, peak 4) | 1.26 | 46 | 4.0 | 886 | 1305 | 1.47x | 1824 | 0.49 | 0.72 |
+| hot-owner share 0.55 | 2.87 | 46 | 5.2 | 535 | 825 | 1.54x | 1488 | 0.36 | 0.55 |
+| hot-owner share 0.85 | 3.79 | 46 | 6.7 | 397 | 663 | 1.67x | 1238 | 0.32 | 0.54 |
+| 16 owners per query | 2.62 | 16 | 4.0 | 721 | 1042 | 1.45x | 1488 | 0.48 | 0.70 |
+| 64 owners per query | 1.26 | 64 | 3.9 | 842 | 998 | 1.19x | 1899 | 0.44 | 0.53 |
+| query peak 1 | 1.15 | 46 | 1.0 | 861 | 1346 | 1.56x | 1900 | 0.45 | 0.71 |
+| query peak 16 | 1.82 | 46 | 15.3 | 788 | 1087 | 1.38x | 1289 | 0.61 | 0.84 |
+| real iid trace | 1.33 | 46 | 4.1 | 845 | 1197 | 1.42x | 1657 | 0.51 | 0.72 |
+| real convoy trace | 4.02 | 43 | 3.5 | 414 | 578 | 1.40x | 1098 | 0.38 | 0.53 |
+
+Readings: (1) the real traces sit on the synthetic curves (the iid trace next to the base, the convoy trace just below the
+share-0.85 point where its lower fan-out and four idle owners put it). (2) Hot-owner share: both dataflows fall with the bound,
+A faster (49 → 32 % of the bound, mean latency 2.0 → 4.8 us) than B (72 → 54 %), so B's lead widens from 1.47x to 1.67x: the
+queue at the hot channel hurts the latency-bound requester more than the streaming owner. (3) Owners per query is job size: B's
+lead is 1.45x at 16 owners per query (four batches per job), 1.47x at 46 (1.4 batches) and only 1.19x at 64 (one batch per job,
+B at 53 % of its bound against 70–72 %): with one-batch jobs B's per-job fixed cost and the merge dominate while A is unchanged.
+(4) Query peak: at 8x8 it hits both (at 4x4 A was flat): from peak 1 to 15, A loses 8 % and B 19 % (B/A 1.56 → 1.38x) while
+the bound falls 32 % because a concentrated query makes the busiest channel hotter, so relative to the bound both rise. Over
+the whole explored space at 64 requesters B leads by 1.19–1.67x; the smallest lead is at one-batch jobs, and no axis brings A
+level at this requester count. Phase 2 (32 and 16 requesters) measures the requester dependence of the lead.

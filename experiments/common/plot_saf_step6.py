@@ -16,9 +16,14 @@ ROOT = Path(__file__).resolve().parents[1] / 'sparse_attention_framework'
 AXIS = {'share': ('load_skew', 'load skew (busiest owner / mean), measured on the list', 'hot-owner share'),
         'owners': ('owners_per_query', 'owners per query, measured on the list', 'owners per query'),
         'peak': ('query_peak', 'query peak (busiest owner of a query / its mean), measured on the list', 'query peak')}
-FACTOR_TAG = {'share': lambda t: t.startswith('share') and '_owners46_peak4.1' in t or '_owners16_peak2.4' in t,
-              'owners': lambda t: t.startswith('share0.25_owners') and (t.endswith('_peak4.1') or t.endswith('_peak2.4')),
-              'peak': lambda t: t.startswith('share0.25_owners46_peak') or t.startswith('share0.25_owners16_peak')}
+BASE = {'4x4': ('owners16', 'peak2.4'), '8x8': ('owners46', 'peak4.1')}       # the base shape per mesh (the real iid trace's)
+
+
+def factor_tag(axis, mesh):
+    owners, peak = BASE[mesh]
+    return {'share': lambda t: t.startswith('share') and t.endswith(f'_{owners}_{peak}'),
+            'owners': lambda t: t.startswith('share0.25_owners') and t.endswith(f'_{peak}'),
+            'peak': lambda t: t.startswith(f'share0.25_{owners}_peak')}[axis]
 
 
 def main():
@@ -46,7 +51,7 @@ def main():
     series = []
     tags = sorted({p.split('_', 2)[2].rsplit('_seed', 1)[0] for p in res if p.startswith(f'step6/{a.mesh}_')})
     for tag in tags:
-        if tag.startswith('lsa-') or not FACTOR_TAG[a.axis](tag):
+        if tag.startswith('lsa-') or not factor_tag(a.axis, a.mesh)(tag):
             continue
         x, vals = lookup(tag, f'synthetic_1M_{a.mesh}_{tag}_seed1_q64')
         if x is not None and vals:
@@ -69,8 +74,11 @@ def main():
         for s in series:
             if df in s[1] and s[3]:
                 ax.plot([s[0]], [s[1][df][0]], 'o', mfc='white', mec=col, mew=1.5, ms=7)
-    xb = [s[0] for s in series if 'B' in s[1] or 'A' in s[1]]; yb = [next(iter(s[1].values()))[1] for s in series if s[1]]
+    xb = [s[0] for s in series if s[1] and not s[3]]; yb = [next(iter(s[1].values()))[1] for s in series if s[1] and not s[3]]
     ax.plot(xb, yb, '--', color='#52514e', lw=1, label='static bound (busiest channel at channel rate)')
+    for s in series:                                                        # the real traces' bounds as hollow grey marks
+        if s[1] and s[3]:
+            ax.plot([s[0]], [next(iter(s[1].values()))[1]], 'v', mfc='white', mec='#52514e', ms=5)
     for s in series:
         if 'A' in s[1] and 'B' in s[1]:
             ax2.plot([s[0]], [s[1]['B'][0] / s[1]['A'][0]], 'o' if not s[3] else 'o', color='#F29545', mfc='white' if s[3] else '#F29545', ms=5)
