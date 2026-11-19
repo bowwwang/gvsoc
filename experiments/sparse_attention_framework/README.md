@@ -666,3 +666,36 @@ than the job's own stream and one job of run-ahead cannot hide it, while A is un
 concentrated query loads the busiest link more; B's hot channel goes from 42 % to 54 % busy. Over
 the whole explored space at 64 requesters B leads by 1.19–1.67x; the smallest lead is at one-batch jobs, and no axis brings A
 level at this requester count. Phase 2 (32 and 16 requesters) measures the requester dependence of the lead.
+
+## Step 7 — pushing dataflow B toward its channel bound in software; I0 the model's write path first (`step7_owner_pipeline/`, plan: KB `DISCUSSION_2026-11-19_step7-plan-owner-pipeline.md`)
+
+**I0, the model's write path (2026-11-19).** The NoC ingress bridge split every plain write into single-beat bursts, so each
+64 B of write data cost two wide flits (address header + data); the RTL chimney sends one header per burst. This doubled the
+link time of B's partial returns (2 KB each, 45 of them converging on one requester in the single-requester case) and of the
+requesters' 32 B headers. Fix (variant `_wb`, arch `noc_write_whole_burst = 1`, bridge property `write_whole_burst`): one
+burst per write access (up to the 4 KB page), one header, one data flit per 64 B, one acknowledgement. The DMA hands the
+bridge whole transfers (TCDM width 128 banks x 32 B = 4 KB), so a 2 KB partial is one burst. Two defects came with it and
+are fixed in the same step: the interface cut data flits every 64 B from the burst start, so a burst starting 32 B into a
+line (the single-requester mailbox: a one-header row leaves `ssw_b.res` at +32) made flits straddle a line, which the egress
+bridge split into two beats and acknowledged twice — a use-after-free and a simulator crash (KB note §6); data flits are now
+cut at 64 B-aligned lines (the first flit of an unaligned burst is narrow, as an AXI beat), the egress bridge stops on a
+straddling write beat, and the kernel aligns `qbuf`/`res` to 64 B.
+
+**Validation on the single-requester point** (`step6/8x8_B_single_markers_whole-burst`, backdoor preload; before = the same
+point with per-beat bursts, `m8bd_pf_s9_b_single`; records `stage7_{trace,gantt,table}_8x8-3D_MulticastQuery_single_one-header-per-burst.*`):
+
+| | per-beat bursts | one header per burst |
+|---|---|---|
+| rate over the chip window | 192.2 GB/s | 204.8 GB/s (+6.6 %), reference check passed |
+| chip window | 10.78 us | 10.11 us |
+| partial return, mean / max over the 45 owners | 1.76 / 3.20 us | 0.39 / 1.09 us |
+| last partial lands at | 6.35 us | 5.51 us |
+| merge starts at | 6.93 us | 6.26 us |
+| the 44 other owners' jobs (mean) | 1.99 us | 1.99 us (identical: reads untouched, deterministic model) |
+| the requester's own job (it is owner 0) | 2.91 us | 3.59 us (K gather 0.99 -> 1.61 us) |
+
+The requester's own job is now the last one: its K/V row reads wait at its tile behind the returns, which arrive at twice
+the data rate and are served by the egress bridge in arrival order (the RTL has separate AR and AW/W channels and parallel
+TCDM/channel targets) — proposed as model item I0b in the plan. The 16-requester base and query-peak-16 marker points had
+already passed with the change (+3.0 % and +0.1 %; their mailbox is aligned, so the straddling flit never occurred there);
+the 64-requester base point, a rerun of the 16-requester base point on the fixed models and the 4x4 group are running.
