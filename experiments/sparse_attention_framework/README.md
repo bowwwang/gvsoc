@@ -614,21 +614,24 @@ load skew; owners per query; a Zipf rank split → query peak), with the row loc
 histogram (the stage-1 lists come in long runs: mean 23–28 positions, 94–95 % of rows in runs of 8 or more) and sorted by
 position. The stage-1 LSA traces are the real-world reference points on the same axes. Records in `step6_selection_distribution/`
 (`stage6_line_{mesh}-3D_both_{hot-share|owners-per-query|query-peak}-sweep_{n}req-backdoor-preload.png`: rate vs the measured
-factor for A, B and the harness's static bound, B/A below, real traces hollow); points `step6/{4x4|8x8}_{A|B}_share{p}_owners{F}_peak{S_q}_seed{n}_r{requesters}`
+factor for A, B and the static link bound, B/A below, real traces hollow). "Bound" in the tables below is the harness's static
+link bound: dataflow A's read-return traffic over the busiest mesh link at 64 GB/s (`meshgeom.static_bound`), the roofline of A.
+B moves no rows over the mesh; its roofline is its busiest owner's stacked channel at 57.6 GB/s, and its distance from it is
+that channel's utilisation over the window, given as "B hot channel"; points `step6/{4x4|8x8}_{A|B}_share{p}_owners{F}_peak{S_q}_seed{n}_r{requesters}`
 in `results.csv`; all with the backdoor preload.
 
 **Phase 0 — 4x4 flow validation (16 owners, 16 requesters), DONE 2026-11-18.** Base = the real 4x4 iid trace's shape (all 16
 owners per query, query peak 2.4, uniform share); every point passes the reference check:
 
-| 4x4, 16 requesters | load skew | query peak | A | B | B/A | bound | A / bound | B / bound |
-|---|---|---|---|---|---|---|---|---|
-| synthetic base (share 0.25, peak 2.4) | 1.08 | 2.4 | 344.4 | 568.3 | 1.65x | 852 | 0.40 | 0.67 |
-| real iid trace (reference) | 1.23 | 2.2 | 369.9 | 528.3 | 1.43x | 894 | 0.41 | 0.59 |
-| hot-owner share 0.7 (4 of 16 owners) | 3.22 | 4.8 | 146.6 | 226.9 | 1.55x | 424 | 0.35 | 0.53 |
-| query peak 6 | 1.56 | 5.9 | 342.2 | 429.7 | 1.26x | 609 | 0.56 | 0.71 |
+| 4x4, 16 requesters | load skew | query peak | A | B | B/A | link bound | A / link bound | B / link bound | B hot channel |
+|---|---|---|---|---|---|---|---|---|---|
+| synthetic base (share 0.25, peak 2.4) | 1.08 | 2.4 | 344.4 | 568.3 | 1.65x | 852 | 0.40 | 0.67 | 66 % |
+| real iid trace (reference) | 1.23 | 2.2 | 369.9 | 528.3 | 1.43x | 894 | 0.41 | 0.59 | 70 % |
+| hot-owner share 0.7 (4 of 16 owners) | 3.22 | 4.8 | 146.6 | 226.9 | 1.55x | 424 | 0.35 | 0.53 | 79 % |
+| query peak 6 | 1.56 | 5.9 | 342.2 | 429.7 | 1.26x | 609 | 0.56 | 0.71 | 73 % |
 
 Readings: (1) the flow holds end to end (generator → metrics → harness audits → plotter), and the synthetic base reproduces the
-real trace within the per-point sensitivity found in step 5h (A −7 %, B +8 %; both at 40 % / 59–67 % of the bound). (2) The
+real trace within the per-point sensitivity found in step 5h (A −7 %, B +8 %; both at 40 % / 59–67 % of the link bound). (2) The
 hot-owner share moves both dataflows alike: from skew 1.08 to 3.22 A and B both fall 2.4x while the bound halves, so both lose
 efficiency against the bound and B/A stays 1.55–1.65x. (3) The query peak is B's lever and not A's: from peak 2.4 to 5.9 A is
 unchanged (344 → 342) while B loses 24 % (568 → 430) and B/A falls to 1.26x — the requester's merge waits for the slowest owner
@@ -639,25 +642,27 @@ peak 4.1, uniform share); one factor at a time, three levels each; every point p
 with three in parallel. Charts `stage6_line_8x8-3D_both_{hot-share,owners-per-query,query-peak}-sweep_64req-backdoor-preload.png`
 (the real traces hollow, from the step-5 backdoor series):
 
-| 8x8, 64 requesters | load skew | owners/query | query peak | A | B | B/A | bound | A / bound | B / bound |
-|---|---|---|---|---|---|---|---|---|---|
-| base (share 0.25, 46 owners, peak 4) | 1.26 | 46 | 4.0 | 886 | 1305 | 1.47x | 1824 | 0.49 | 0.72 |
-| hot-owner share 0.55 | 2.87 | 46 | 5.2 | 535 | 825 | 1.54x | 1488 | 0.36 | 0.55 |
-| hot-owner share 0.85 | 3.79 | 46 | 6.7 | 397 | 663 | 1.67x | 1238 | 0.32 | 0.54 |
-| 16 owners per query | 2.62 | 16 | 4.0 | 721 | 1042 | 1.45x | 1488 | 0.48 | 0.70 |
-| 64 owners per query | 1.26 | 64 | 3.9 | 842 | 998 | 1.19x | 1899 | 0.44 | 0.53 |
-| query peak 1 | 1.15 | 46 | 1.0 | 861 | 1346 | 1.56x | 1900 | 0.45 | 0.71 |
-| query peak 16 | 1.82 | 46 | 15.3 | 788 | 1087 | 1.38x | 1289 | 0.61 | 0.84 |
-| real iid trace | 1.33 | 46 | 4.1 | 845 | 1197 | 1.42x | 1657 | 0.51 | 0.72 |
-| real convoy trace | 4.02 | 43 | 3.5 | 414 | 578 | 1.40x | 1098 | 0.38 | 0.53 |
+| 8x8, 64 requesters | load skew | owners/query | query peak | A | B | B/A | link bound | A / link bound | B / link bound | B hot channel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| base (share 0.25, 46 owners, peak 4) | 1.26 | 46 | 4.0 | 886 | 1305 | 1.47x | 1824 | 0.49 | 0.72 | 45 % |
+| hot-owner share 0.55 | 2.87 | 46 | 5.2 | 535 | 825 | 1.54x | 1488 | 0.36 | 0.55 | 64 % |
+| hot-owner share 0.85 | 3.79 | 46 | 6.7 | 397 | 663 | 1.67x | 1238 | 0.32 | 0.54 | 68 % |
+| 16 owners per query | 2.62 | 16 | 4.0 | 721 | 1042 | 1.45x | 1488 | 0.48 | 0.70 | 74 % |
+| 64 owners per query | 1.26 | 64 | 3.9 | 842 | 998 | 1.19x | 1899 | 0.44 | 0.53 | 34 % |
+| query peak 1 | 1.15 | 46 | 1.0 | 861 | 1346 | 1.56x | 1900 | 0.45 | 0.71 | 42 % |
+| query peak 16 | 1.82 | 46 | 15.3 | 788 | 1087 | 1.38x | 1289 | 0.61 | 0.84 | 54 % |
+| real iid trace | 1.33 | 46 | 4.1 | 845 | 1197 | 1.42x | 1657 | 0.51 | 0.72 | 43 % |
+| real convoy trace | 4.02 | 43 | 3.5 | 414 | 578 | 1.40x | 1098 | 0.38 | 0.53 | 63 % |
 
 Readings: (1) the real traces sit on the synthetic curves (the iid trace next to the base, the convoy trace just below the
 share-0.85 point where its lower fan-out and four idle owners put it). (2) Hot-owner share: both dataflows fall with the bound,
-A faster (49 → 32 % of the bound, mean latency 2.0 → 4.8 us) than B (72 → 54 %), so B's lead widens from 1.47x to 1.67x: the
-queue at the hot channel hurts the latency-bound requester more than the streaming owner. (3) Owners per query is job size: B's
-lead is 1.45x at 16 owners per query (four batches per job), 1.47x at 46 (1.4 batches) and only 1.19x at 64 (one batch per job,
-B at 53 % of its bound against 70–72 %): with one-batch jobs B's per-job fixed cost and the merge dominate while A is unchanged.
-(4) Query peak: at 8x8 it hits both (at 4x4 A was flat): from peak 1 to 15, A loses 8 % and B 19 % (B/A 1.56 → 1.38x) while
-the bound falls 32 % because a concentrated query makes the busiest channel hotter, so relative to the bound both rise. Over
+A faster (49 → 32 % of its link bound, mean latency 2.0 → 4.8 us) than B (its hot channel 45 → 68 % busy), so B's lead widens
+from 1.47x to 1.67x: the queue at the hot channel hurts the latency-bound requester more than the streaming owner. (3) Owners per
+query is job size, and job size sets how busy B keeps its busiest channel: 74 % at 16 owners per query (four batches per job),
+45 % at 46 (1.4 batches), 34 % at 64 (one batch per job); B's lead is 1.45x, 1.47x and only 1.19x, because with short jobs the
+per-job chain (take the job, pull the list and the query, transpose the query, return the partial, pad the last batch) is longer
+than the job's own stream and one job of run-ahead cannot hide it, while A is unchanged. (4) Query peak: at 8x8 it hits both
+(at 4x4 A was flat): from peak 1 to 15, A loses 8 % and B 19 % (B/A 1.56 → 1.38x) while the link bound falls 32 % because a
+concentrated query loads the busiest link more; B's hot channel goes from 42 % to 54 % busy. Over
 the whole explored space at 64 requesters B leads by 1.19–1.67x; the smallest lead is at one-batch jobs, and no axis brings A
 level at this requester count. Phase 2 (32 and 16 requesters) measures the requester dependence of the lead.

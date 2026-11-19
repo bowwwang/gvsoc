@@ -334,6 +334,13 @@ def stage_points(stage):
             trace = f'synthetic_1M_8x8_{tag}_seed1_q64'
             pts.append((m8sb, point(f'step6/8x8_A_{tag}_seed1_r{n}/t0', 'mem3d', trace, rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64)))
             pts.append((m8sb, point(f'step6/8x8_B_{tag}_seed1_r{n}/t0', 'mem3d', trace, rows='kv', compute='full', steps=n, requesters=n, attn='v3', ctx_mult=64, **B8)))
+    elif stage == 'step6_trace':
+        # Marker runs for the discussion of the query tail and the busiest owner's channel occupancy (2026-11-19): B on the 8x8
+        # base and query-peak-16 traces at 16 requesters with coarse markers (annot instruction, zero cost), converted to Perfetto.
+        m8sb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        for tag in ('share0.25_owners46_peak4.1', 'share0.25_owners46_peak16'):
+            pts.append((m8sb, point(f'step6/8x8_B_{tag}_seed1_r16_markers/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, trace_stages=1, **B8)))
     else:
         raise ValueError(stage)
     return pts
@@ -449,7 +456,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')

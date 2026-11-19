@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Step 6 charts: rate over the chip window vs one measured factor of the selection distribution, for dataflow A, dataflow B
-(scoreboard kernel) and the static bound, with B/A below. Points come from results.csv (step6/{mesh}_{A|B}_{tag}_seed{n}_r{req})
+(scoreboard kernel) and the static link bound (the busiest mesh link of dataflow A's read-return traffic at 64 GB/s; B's
+roofline is its busiest channel, reported as that channel's utilisation in the README tables), with B/A below. Points come from results.csv (step6/{mesh}_{A|B}_{tag}_seed{n}_r{req})
 and the x value from selection_metrics.csv (measured on the trace for the run's owner count and query count: load skew for
 the hot-share sweep, owners per query for the owners sweep, query peak for the peak sweep). Real-trace reference points
 (tags starting with 'lsa-') are drawn hollow. Slide-sized (8.75 x 4.4 in).
@@ -75,7 +76,7 @@ def main():
             if df in s[1] and s[3]:
                 ax.plot([s[0]], [s[1][df][0]], 'o', mfc='white', mec=col, mew=1.5, ms=7)
     xb = [s[0] for s in series if s[1] and not s[3]]; yb = [next(iter(s[1].values()))[1] for s in series if s[1] and not s[3]]
-    ax.plot(xb, yb, '--', color='#52514e', lw=1, label='static bound (busiest channel at channel rate)')
+    ax.plot(xb, yb, '--', color='#52514e', lw=1, label='static link bound (dataflow A: busiest mesh link at 64 GB/s)')
     for s in series:                                                        # the real traces' bounds as hollow grey marks
         if s[1] and s[3]:
             ax.plot([s[0]], [next(iter(s[1].values()))[1]], 'v', mfc='white', mec='#52514e', ms=5)
