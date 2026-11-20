@@ -740,12 +740,17 @@ baseline values, phase 2 had not reached them):
 | hot-owner share 0.55 | 787.1 GB/s (per-beat 772.5, +1.9 %) | 661.6 GB/s |
 | hot-owner share 0.85 | 595.7 GB/s (per-beat 588.5, +1.2 %) | 544.1 GB/s |
 | owners per query 16 | 1261.4 GB/s | 923.6 GB/s |
-| owners per query 64 | 1018.3 GB/s | hung (kernel, under diagnosis) |
-| query peak 1 | 1131.5 GB/s | hung (kernel, under diagnosis) |
-| query peak 16 | hung (kernel, under diagnosis) | hung (kernel, under diagnosis) |
+| owners per query 64 | 1018.3 GB/s | pending (killed in the report phase, see below) |
+| query peak 1 | 1131.5 GB/s | pending (killed in the report phase, see below) |
+| query peak 16 | pending (killed in the report phase, see below) | pending (killed in the report phase, see below) |
 
-Four shapes hang in the scoreboard kernel at 16 and 32 requesters (simulated time advances with no event; the per-beat kernel
-never ran them); they are rerun with markers for the diagnosis (stage `step6_stall_trace`).
+Four shapes were killed as hangs at 16 and 32 requesters (simulated time advancing with no event). The marker rerun (stage
+`step6_stall_trace`) showed they were not hung: every cluster had finished its window, and the post-window report phase (64
+global barriers, one cluster at a time printing ~1300 characters through the remote console register at ~100 ns each, 8.8 ms
+of idle simulated time on the 8x8 with the memory recorder sampling all along) crawled for hours. Since 2026-11-20 the result
+lines travel over the annotation channel (`SSW_REPORT_ANNOT`, kernel cfg `report_annot`, default on: three characters per
+`annot` event on track 15, reassembled by `run.py` and `analyze.py`, no per-cluster barrier loop); the four shapes are rerun
+with it after the step-7 stage. Note (KB `DISCUSSION_2026-11-19_remote-write-serialisation.md` §6, 20:10).
 
 **I1, the incremental merge (2026-11-20, kernel cfg `merge_incremental=1`, SDK `ssw_dataflow_b.h`).** The requester no
 longer waits for all partials and then runs a 64-owner pre-pass and 46 GEMMs: it folds each partial in as it arrives (core 0,

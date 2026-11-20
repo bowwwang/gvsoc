@@ -416,9 +416,13 @@ def stage_points(stage):
         for tag in ('share0.25_owners46_peak4.1', 'share0.25_owners64_peak4.1', 'share0.25_owners16_peak4.1', 'share0.85_owners46_peak4.1', 'share0.25_owners46_peak16'):
             pts.append((m8wb, point(f'step7/8x8_B_{tag}_seed1_r64_merge-incremental/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, merge_incremental=1, **B8)))
     elif stage == 'step6_stall_trace':
-        # Diagnosis of the hangs of 2026-11-20 (KB DISCUSSION_2026-11-19_remote-write-serialisation.md): the three re-measured B
-        # points that stopped making progress (simulated time advancing, no events: a kernel-level hang) rerun with the coarse
-        # markers, so the Perfetto trace shows every cluster's last state. Capped at 90 min per point.
+        # Diagnosis of the apparent hangs of 2026-11-20 (KB DISCUSSION_2026-11-19_remote-write-serialisation.md §6): the four
+        # re-measured B points that stopped making progress, rerun with the coarse markers. Outcome: not a kernel hang; every
+        # cluster had finished its window, and the post-window report phase (64 global barriers, one cluster at a time printing
+        # ~1300 characters through the remote console register at ~100 ns each = 138 us per cluster, 8.8 ms of idle simulated
+        # time with the memory recorder sampling all along) crawled for hours. Fixed by the annotation report channel
+        # (SSW_REPORT_ANNOT, workload.py report_annot, default on): the result lines travel as packed `annot` events. Kept for
+        # the record; the baseline points themselves are completed by the step6_whole_burst_8x8_{16,32}req stages.
         m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1}
         B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
         for tag, n in (('share0.25_owners64_peak4.1', 16), ('share0.25_owners46_peak1', 16), ('share0.25_owners46_peak16', 16), ('share0.25_owners46_peak16', 32)):
