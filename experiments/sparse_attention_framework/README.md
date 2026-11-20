@@ -781,4 +781,8 @@ core 0 takes, pulls and queues up to three jobs ahead; the engines' command queu
 the note), the DMA issue stalls core 0 when 64 transfers are outstanding. On top of I1 + I8 + I3, 4x4: base 571.9 -> 588.6
 GB/s (+2.9 %), query peak 6 431.5 -> 446.8 (+3.5 %), real iid 536.8 -> 546.8 (+1.9 %); the single requester is unchanged
 (one job per owner; 243.6 -> 240.2, a layout effect of the larger context arrays). All pass the reference check. The same
-depth without heavy-first is being measured (points `..._run-ahead-4-no-heavy-first`).
+depth without heavy-first (points `..._run-ahead-4-no-heavy-first`): base 585.3 -> 583.5 GB/s (−0.3 %), query peak 6 436.6 ->
+447.0 (+2.4 %), real iid 545.8 -> 555.7 (+1.8 %), all pass. So at 16 requesters on the 4x4 the run-ahead depth is worth about
++2 % where jobs are short or uneven and nothing at the base, heavy-first costs 1–2 %, and the two together are a wash at the
+base: the 4x4 at 16 requesters is bound by the hot owner's channel, and these items only trim the chain around each job.
+The stack kept for the next items is I1 + I8 + I2 (run-ahead 4) with heavy-first off (an option for the single-query latency).
