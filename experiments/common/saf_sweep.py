@@ -362,6 +362,27 @@ def stage_points(stage):
             if n == 64:
                 for word, trace in (('iid', 'T1024k_rl64_qrl1_s1_q64'), ('convoy', 'T1024k_rl64_s1_q64')):
                     pts.append((m8wb, point(f'step6/8x8_B_lsa-{word}_seed1_r64_whole-burst/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, **B8)))
+    elif stage == 'step7_4x4':
+        # Step 7 I1 (2026-11-20, KB DISCUSSION_2026-11-19_step7-plan-owner-pipeline §8): the incremental merge (kernel cfg
+        # merge_incremental=1) tried on the 4x4 first (user's rule: no crash, no hang, numbers), on the corrected write path
+        # (variant _wb): B base, B query-peak 6, B real iid at 16 requesters (their befores are the step6 _whole-burst points),
+        # and the single requester with markers, with its before on the old merge in the same stage.
+        s9wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1}
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_merge-incremental/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_merge-incremental/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, **B4)))
+        for word, inc in (('whole-burst', 0), ('merge-incremental', 1)):
+            pts.append((s9wb, point(f'step7/4x4_B_single_markers_{word}/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, merge_incremental=inc, **B4)))
+    elif stage == 'step7_8x8':
+        # Step 7 I1 on the 8x8 (E1 of the plan): the single requester with markers and the five B points at 64 requesters that
+        # span the space (base, 64 and 16 owners per query, hot-owner share 0.85, query peak 16), incremental merge, corrected
+        # write path; their befores are the step6 _whole-burst points and the step6 single marker point.
+        m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        pts.append((m8wb, point('step7/8x8_B_single_markers_merge-incremental/t0', 'mem3d', 'T1024k_rl64_s1_q64', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, ctx_mult=64, merge_incremental=1, **B8)))
+        for tag in ('share0.25_owners46_peak4.1', 'share0.25_owners64_peak4.1', 'share0.25_owners16_peak4.1', 'share0.85_owners46_peak4.1', 'share0.25_owners46_peak16'):
+            pts.append((m8wb, point(f'step7/8x8_B_{tag}_seed1_r64_merge-incremental/t0', 'mem3d', f'synthetic_1M_8x8_{tag}_seed1_q64', rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, merge_incremental=1, **B8)))
     elif stage == 'step6_write_burst_check':
         # Validation of the NoC write-path fix (2026-11-19, KB DISCUSSION_2026-11-19_remote-write-serialisation.md §0): variant
         # _wb = a plain write is one burst with one address flit (before: per-beat bursts, two wide flits per 64 B). Points that
@@ -493,7 +514,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')

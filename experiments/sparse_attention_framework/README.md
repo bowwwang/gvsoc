@@ -732,3 +732,25 @@ The gain follows the return convergence (64 returns per query gain most) and van
 the run; with 16 returns per query the faster returns cost half a percent through the sink interference of I0b. The step-6
 charts redrawn with the corrected B series: `step6_selection_distribution/stage6_line_8x8-3D_both_{hot-share,owners-per-query,query-peak}-sweep_64req-one-header-per-burst.png`.
 The 32- and 16-requester B points follow.
+
+**I1, the incremental merge (2026-11-20, kernel cfg `merge_incremental=1`, SDK `ssw_dataflow_b.h`).** The requester no
+longer waits for all partials and then runs a 64-owner pre-pass and 46 GEMMs: it folds each partial in as it arrives (core 0,
+between its owner-role steps): on the vector unit, one 8-lane vector per quantity, m' = max(m, m_o), e = exp(m - m'),
+e_o = exp(m_o - m'), l' = e l + e_o l_o, then two RedMule commands, Y += Y . diag(e - 1) (in place, = Y . diag(e)) and
+Y += O_o^T . diag(e_o); the finalisation after the last partial is diag(1/l) and one GEMM. The poll scans only the owners
+still pending (the list shrinks as they fold), the 64 x 17-store slot reset is gone. Tried on the 4x4 first (user's rule),
+corrected write path, all points pass the reference check with deviations of 0.2–0.4 % against the 2 % tolerance
+(fp16 rescaling in arrival order is harmless):
+
+| 4x4, B | one header per burst, old merge | incremental merge |
+|---|---|---|
+| single requester, chip window | 202.3 GB/s, 10.23 us | 220.4 GB/s (+8.9 %), 9.39 us |
+| base, 16 requesters | 573.7 GB/s | 583.5 GB/s (+1.7 %) |
+| query peak 6, 16 requesters | 433.5 GB/s | 436.6 GB/s (+0.7 %) |
+| real iid trace, 16 requesters | 536.7 GB/s | 544.4 GB/s (+1.4 %) |
+
+Single-requester tail after the last partial (records `stage7_{trace,gantt,table}_4x4-3D_MulticastQuery_single_{one-header-per-burst,merge-incremental}.*`):
+before, last partial 8.73 us -> merge 8.80 +1.20 (pre-pass, 17 GEMMs) -> reset -> window end 10.23 (1.50 us of tail);
+after, 16 folds of 0.14 us each during the return wave, last partial 8.91 -> last fold 9.11 -> finalisation 9.13 +0.20 ->
+window end 9.39 (0.48 us of tail). The requester's own job ends 0.19 us later than before (its core 0 also folds); at
+16 requesters that is inside the gains above. Next (E1): the 8x8 single requester and the five 8x8 B points at 64 requesters.
