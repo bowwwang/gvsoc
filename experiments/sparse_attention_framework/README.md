@@ -754,3 +754,14 @@ before, last partial 8.73 us -> merge 8.80 +1.20 (pre-pass, 17 GEMMs) -> reset -
 after, 16 folds of 0.14 us each during the return wave, last partial 8.91 -> last fold 9.11 -> finalisation 9.13 +0.20 ->
 window end 9.39 (0.48 us of tail). The requester's own job ends 0.19 us later than before (its core 0 also folds); at
 16 requesters that is inside the gains above. Next (E1): the 8x8 single requester and the five 8x8 B points at 64 requesters.
+
+**I8, the arrival ring (2026-11-20, kernel cfg `arrival_queue=1`, with the incremental merge).** Producer-consumer trigger instead
+of flag scanning: after its partial and head are issued, the owner's core 0 takes a ticket with an atomic add on the requester's
+sync memory (one word per query slot, over the sync bus) and sends its id into the requester's ring at that ticket on the same
+engine, so the word lands after the head; the requester consumes the ring in ticket order (one word read per check) and
+finalises at the owner count. 4x4, same four points, all pass: base 583.5 -> 585.3 GB/s, query peak 6 unchanged, real iid
+544.4 -> 545.8, single requester 220.4 -> 219.8 (window 9.39 us both). The ticket costs the owner 10–21 ns (sync bus round
+trip on the 4x4); folds start on average 0.35 us after their partial lands instead of 0.56 us with the pending-list scan, but
+the tail after the last partial was already 0.05 us with 16 owners, so the window does not move. Kept as the trigger from here
+on (no scan at all, constant cost per arrival, the form the user asked for); its value shows with more owners per query.
+Records `stage7_{trace,gantt,table}_4x4-3D_MulticastQuery_single_arrival-queue.*`.

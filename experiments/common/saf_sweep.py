@@ -374,6 +374,11 @@ def stage_points(stage):
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_merge-incremental/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, **B4)))
         for word, inc in (('whole-burst', 0), ('merge-incremental', 1)):
             pts.append((s9wb, point(f'step7/4x4_B_single_markers_{word}/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, merge_incremental=inc, **B4)))
+        # I8 (2026-11-20): the arrival ring (kernel cfg arrival_queue=1, with the incremental merge) on the same four points
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_arrival-queue/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, arrival_queue=1, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_arrival-queue/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, arrival_queue=1, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_single_markers_arrival-queue/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, merge_incremental=1, arrival_queue=1, **B4)))
     elif stage == 'step7_8x8':
         # Step 7 I1 on the 8x8 (E1 of the plan): the single requester with markers and the five B points at 64 requesters that
         # span the space (base, 64 and 16 owners per query, hot-owner share 0.85, query peak 16), incremental merge, corrected
