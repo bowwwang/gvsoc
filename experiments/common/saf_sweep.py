@@ -379,6 +379,24 @@ def stage_points(stage):
             pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_arrival-queue/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, arrival_queue=1, **B4)))
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_arrival-queue/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', merge_incremental=1, arrival_queue=1, **B4)))
         pts.append((s9wb, point('step7/4x4_B_single_markers_arrival-queue/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, merge_incremental=1, arrival_queue=1, **B4)))
+        # I3 (2026-11-20): heaviest job first (kernel cfg heavy_first=1), on top of I1 + I8
+        I3 = dict(merge_incremental=1, arrival_queue=1, heavy_first=1)
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_heavy-first/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I3, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_heavy-first/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I3, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_single_markers_heavy-first/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, **I3, **B4)))
+        # I2 (2026-11-20): run-ahead depth 4 (kernel cfg run_ahead=4, fixed by the user's decision, no sweep), on top of I1 + I8 + I3
+        I2 = dict(merge_incremental=1, arrival_queue=1, heavy_first=1, run_ahead=4)
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_run-ahead-4/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_run-ahead-4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_single_markers_run-ahead-4/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, **I2, **B4)))
+        # I2 without I3 (2026-11-20): heavy-first cost 1-2 % at 16 requesters (owners serve the big jobs first and the small pieces of
+        # other queries wait behind them), so the run-ahead depth is also measured with the plain send order
+        I2n = dict(merge_incremental=1, arrival_queue=1, run_ahead=4)
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_run-ahead-4-no-heavy-first/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2n, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_run-ahead-4-no-heavy-first/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2n, **B4)))
     elif stage == 'step7_8x8':
         # Step 7 I1 on the 8x8 (E1 of the plan): the single requester with markers and the five B points at 64 requesters that
         # span the space (base, 64 and 16 owners per query, hot-owner share 0.85, query peak 16), incremental merge, corrected

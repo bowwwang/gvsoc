@@ -765,3 +765,20 @@ trip on the 4x4); folds start on average 0.35 us after their partial lands inste
 the tail after the last partial was already 0.05 us with 16 owners, so the window does not move. Kept as the trigger from here
 on (no scan at all, constant cost per arrival, the form the user asked for); its value shows with more owners per query.
 Records `stage7_{trace,gantt,table}_4x4-3D_MulticastQuery_single_arrival-queue.*`.
+
+**I3, heaviest job first (2026-11-20, kernel cfg `heavy_first=1`).** The requester sorts each query's owners by rows (once,
+before the window) and sends the headers in that order, so the biggest job starts first. Single requester 4x4: the biggest
+job (cluster 15) starts at 0.36 us instead of 0.95 us, ends at 7.88 instead of 8.77, window 9.39 -> 8.46 us, rate 219.8 ->
+243.6 GB/s (+10.8 %). At 16 requesters it COSTS 1-2 % (base 585.3 -> 571.9, query peak 6 436.6 -> 431.5, real iid 545.8 ->
+536.8): the headers that reach an owner first are now the big jobs of every query, the small pieces of other queries queue
+behind them at that owner, and with one query in flight per requester the late small pieces delay the next query. Heavy-first
+is therefore an option for the single-query latency, not the default for throughput; the owner-side job order (shortest
+piece first, or by requester deadline) is a separate question for later.
+
+**I2, run-ahead depth 4 (2026-11-20, kernel cfg `run_ahead=4`; 2 before, fixed at 4 by the user's decision, no sweep).** The
+owner's job contexts (list, query, Q^T, O accumulator, partial head, scoreboard bookkeeping) are a `run_ahead` array, so
+core 0 takes, pulls and queues up to three jobs ahead; the engines' command queues hold them (unbounded in the model, see
+the note), the DMA issue stalls core 0 when 64 transfers are outstanding. On top of I1 + I8 + I3, 4x4: base 571.9 -> 588.6
+GB/s (+2.9 %), query peak 6 431.5 -> 446.8 (+3.5 %), real iid 536.8 -> 546.8 (+1.9 %); the single requester is unchanged
+(one job per owner; 243.6 -> 240.2, a layout effect of the larger context arrays). All pass the reference check. The same
+depth without heavy-first is being measured (points `..._run-ahead-4-no-heavy-first`).
