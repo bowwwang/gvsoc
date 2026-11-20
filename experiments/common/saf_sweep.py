@@ -464,7 +464,7 @@ def run_stage(stage, args):
             continue
         marker = RAWS / '_installed.txt'
         installed = marker.read_text().strip() if marker.exists() else None
-        if not (args.skip_hw and installed == vname):
+        if not args.report_only and not (args.skip_hw and installed == vname):   # a report-only pass never touches the installed hardware model
             hw = X.RAW / '_hw'; hw.mkdir(parents=True, exist_ok=True)
             marker.write_text('building\n')
             with (hw / 'hw.log').open('w') as log:

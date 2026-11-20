@@ -805,3 +805,32 @@ depth without heavy-first (points `..._run-ahead-4-no-heavy-first`): base 585.3 
 +2 % where jobs are short or uneven and nothing at the base, heavy-first costs 1–2 %, and the two together are a wash at the
 base: the 4x4 at 16 requesters is bound by the hot owner's channel, and these items only trim the chain around each job.
 The stack kept for the next items is I1 + I8 + I2 (run-ahead 4) with heavy-first off (an option for the single-query latency).
+
+**I7, the pull protocol and row-wise reducers (2026-11-20, kernel cfg `partial_pull=1` and `reduce_tree=1`, 512 KiB TCDM
+variant `_tcdm512` for the landing slots and the reducer state, SDK `ssw_dataflow_b_sb.h`).** An owner no longer writes its
+partial into the requester: it posts a 64-byte header (m, l, the partial's address, an acknowledge address) into the
+receiver's header ring (a ticket by a remote atomic), the receiver pulls the 2 KiB partial into a landing slot when it has
+one (one per owner), detects the landing by a trailing 4-byte read behind the data on the same in-order engine, folds it in
+(I1) and acknowledges with a 4-byte write; with `reduce_tree=1` the lightest owner of every mesh row is the row's reducer,
+folds the row's partials and forwards one to the requester. Four passes of fixes on the 4x4 (reducers deadlocking on a
+conditional poll, pulls throttled by slots held until the GEMMs, 0.4 us poll iterations from register reads, a garbage
+result from an uninitialised constant, and a runtime-macro defect: `remote_cid(h->flag - 1, ...)` expands without
+parentheses into "flag minus one TCDM size", so every third-pass point hung). Fourth pass, all passing the reference check,
+against the kept stack I1 + I8 + I2 (GB/s over the chip window):
+
+| shape | I1 + I8 + I2 | partial pull | row reducers |
+|---|---|---|---|
+| base | 583.5 | 472.3 (−19.1 %) | 501.8 (−14.0 %) |
+| query peak 6 | 447.0 | 398.2 (−10.9 %) | 396.5 (−11.3 %) |
+| real iid | 555.7 | 487.2 (−12.3 %) | 488.6 (−12.1 %) |
+| single requester | 240.2 | 177.7 (−26.0 %) | 167.0 (−30.5 %) |
+
+Why (single-requester traces, records `step7_owner_pipeline/stage7_*_single_{partial-pull,reduce-tree}`): the owners' jobs
+are unchanged, but every partial now costs a round trip on the requester's critical path (header lands, pull issued, 2 KiB
+read, flag lands, fold, acknowledge): the first fold starts at 4.9 us instead of 2.9, the tail after the last owner's job
+is 2.4 us instead of 0.7 (3.0 with the reducers, a second fold stage), the window 8.6 -> 11.7 -> 12.5 us. At 16 requesters
+every cluster also serves as a receiver, and that polling competes with its own job stream. The mechanism's target, the
+return wave of 46-64 partials converging on each requester through a congested mesh while the merge waits for the slowest
+owner (the 8x8 series of step 6), does not exist on the 4x4 (15 partials of 2 KiB per query), so the 4x4 cannot show a
+benefit; whether to spend one 8x8 point on it is the user's call (64 landing slots of 2 KiB plus the reducer state must fit
+the 512 KiB TCDM: to check first). Not in the kept stack.
