@@ -667,6 +667,10 @@ concentrated query loads the busiest link more; B's hot channel goes from 42 % t
 the whole explored space at 64 requesters B leads by 1.19–1.67x; the smallest lead is at one-batch jobs, and no axis brings A
 level at this requester count. Phase 2 (32 and 16 requesters) measures the requester dependence of the lead.
 
+**Note (2026-11-20):** the B rates of step 6 above were measured with the model's per-beat write path (two wide flits per
+64 B of write data); step 7 I0 corrected it (one header per burst) and every B point is re-measured there, the A points
+are unchanged (reads untouched). Use the `..._one-header-per-burst.png` charts and the step-7 tables for B from now on.
+
 ## Step 7 — pushing dataflow B toward its channel bound in software; I0 the model's write path first (`step7_owner_pipeline/`, plan: KB `DISCUSSION_2026-11-19_step7-plan-owner-pipeline.md`)
 
 **I0, the model's write path (2026-11-19).** The NoC ingress bridge split every plain write into single-beat bursts, so each
@@ -709,5 +713,22 @@ returns do not converge on one tile:
 | query peak 6 | 429.7 GB/s | 433.5 GB/s (+0.9 %) |
 | real iid trace | 528.3 GB/s | 536.7 GB/s (+1.6 %) |
 
-The 64-requester 8x8 base point is running; then every step-6 B point is re-measured with the corrected write path
-(stages `step6_whole_burst_*`, point names with `_whole-burst`; the A points stay since reads are untouched).
+Every step-6 B point is then re-measured with the corrected write path (stages `step6_whole_burst_*`, point names with
+`_whole-burst`; the A points stay since reads are untouched). 8x8 at 64 requesters, all nine pass the reference check:
+
+| 8x8, 64 requesters, B | per-beat bursts | one header per burst |
+|---|---|---|
+| hot-owner share 0.25 (base: 46 owners per query, query peak 4.1) | 1304.6 GB/s | 1335.9 GB/s (+2.4 %) |
+| hot-owner share 0.55 | 825.3 GB/s | 845.1 GB/s (+2.4 %) |
+| hot-owner share 0.85 | 662.6 GB/s | 665.2 GB/s (+0.4 %) |
+| owners per query 16 | 1042.2 GB/s | 1036.6 GB/s (−0.5 %) |
+| owners per query 64 | 998.4 GB/s | 1075.3 GB/s (+7.7 %) |
+| query peak 1 | 1345.8 GB/s | 1377.7 GB/s (+2.4 %) |
+| query peak 16 | 1086.6 GB/s | 1100.5 GB/s (+1.3 %) |
+| real iid trace | 1196.8 GB/s | 1229.6 GB/s (+2.7 %) |
+| real convoy trace | 577.8 GB/s | 593.4 GB/s (+2.7 %) |
+
+The gain follows the return convergence (64 returns per query gain most) and vanishes where the hot owners' channels bound
+the run; with 16 returns per query the faster returns cost half a percent through the sink interference of I0b. The step-6
+charts redrawn with the corrected B series: `step6_selection_distribution/stage6_line_8x8-3D_both_{hot-share,owners-per-query,query-peak}-sweep_64req-one-header-per-burst.png`.
+The 32- and 16-requester B points follow.
