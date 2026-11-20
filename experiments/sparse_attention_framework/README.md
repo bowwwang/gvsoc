@@ -731,7 +731,21 @@ Every step-6 B point is then re-measured with the corrected write path (stages `
 The gain follows the return convergence (64 returns per query gain most) and vanishes where the hot owners' channels bound
 the run; with 16 returns per query the faster returns cost half a percent through the sink interference of I0b. The step-6
 charts redrawn with the corrected B series: `step6_selection_distribution/stage6_line_8x8-3D_both_{hot-share,owners-per-query,query-peak}-sweep_64req-one-header-per-burst.png`.
-The 32- and 16-requester B points follow.
+The 32- and 16-requester B points (2026-11-20; three points at 32 and the base at 16 had per-beat values, the others are new
+baseline values, phase 2 had not reached them):
+
+| 8x8, B, one header per burst | 32 requesters | 16 requesters |
+|---|---|---|
+| hot-owner share 0.25 (base) | 1121.4 GB/s (per-beat 1109.6, +1.1 %) | 882.7 GB/s |
+| hot-owner share 0.55 | 787.1 GB/s (per-beat 772.5, +1.9 %) | 661.6 GB/s |
+| hot-owner share 0.85 | 595.7 GB/s (per-beat 588.5, +1.2 %) | 544.1 GB/s |
+| owners per query 16 | 1261.4 GB/s | 923.6 GB/s |
+| owners per query 64 | 1018.3 GB/s | hung (kernel, under diagnosis) |
+| query peak 1 | 1131.5 GB/s | hung (kernel, under diagnosis) |
+| query peak 16 | hung (kernel, under diagnosis) | hung (kernel, under diagnosis) |
+
+Four shapes hang in the scoreboard kernel at 16 and 32 requesters (simulated time advances with no event; the per-beat kernel
+never ran them); they are rerun with markers for the diagnosis (stage `step6_stall_trace`).
 
 **I1, the incremental merge (2026-11-20, kernel cfg `merge_incremental=1`, SDK `ssw_dataflow_b.h`).** The requester no
 longer waits for all partials and then runs a 64-owner pre-pass and 46 GEMMs: it folds each partial in as it arrives (core 0,
