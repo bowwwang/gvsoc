@@ -51,9 +51,9 @@ def draw(ax, run, label, scale):
     busiest = max(load.values()) if load else 0.0
     ax.set_xlim(0.4, nx + 0.6); ax.set_ylim(0.4, ny + 0.6); ax.set_aspect('equal'); ax.axis('off')
     ax.set_title(label, fontsize=10, color=TXT)
-    ax.text(0.5, -0.02, f"window {r['runtime_ns'] / 1000:.1f} us, {r.get('effective_gbps', 0):.0f} GB/s of rows read\n"
-            f"busiest link {busiest:.1f} GB/s, {total / 2**20:.1f} MiB over the mesh ({r.get('mesh_bytes_per_useful_byte', 0):.2f} B per useful B)",
-            transform=ax.transAxes, ha='center', va='top', fontsize=7.5, color=TXT2)
+    ax.text(0.5, -0.01, f"window {r['runtime_ns'] / 1000:.1f} us, {r.get('effective_gbps', 0):.0f} GB/s of rows read\n"
+            f"busiest link {busiest:.1f} GB/s\n{total / 2**20:.0f} MiB over the mesh, {r.get('mesh_bytes_per_useful_byte', 0):.2f} B per useful B",
+            transform=ax.transAxes, ha='center', va='top', fontsize=7, color=TXT2)
     return norm, cmap
 
 
@@ -63,14 +63,16 @@ def main():
     ap.add_argument('--scale', type=float, default=64.0); ap.add_argument('--title', default=None)
     a = ap.parse_args()
     n = len(a.runs)
-    fig, axes = plt.subplots(1, n, figsize=(3.6 * n + 1.2, 4.2), squeeze=False)
+    fig, axes = plt.subplots(1, n, figsize=(3.4 * n + 1.0, 4.3), squeeze=False)
     for ax, spec in zip(axes[0], a.runs):
         label, run = spec.split('=', 1)
         norm, cmap = draw(ax, run, label, a.scale)
-    fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=axes.ravel().tolist(), shrink=.7,
-                 label=f'NoC link load, data flits, averaged over the chip window (GB/s; link capacity {a.scale:.0f})')
-    fig.suptitle(a.title or 'NoC link load: read-data returns + writes per directed mesh link', fontsize=10, color=TXT)
-    fig.savefig(a.out, dpi=200, bbox_inches='tight'); print('wrote', a.out)
+    fig.subplots_adjust(left=0.02, right=0.86, top=0.82, bottom=0.2, wspace=0.08)
+    cax = fig.add_axes([0.885, 0.22, 0.018, 0.56])
+    cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax)
+    cb.set_label(f'GB/s per link over the chip window (capacity {a.scale:.0f})', fontsize=7.5); cb.ax.tick_params(labelsize=7)
+    fig.suptitle(a.title or 'NoC link load, data flits (read-data returns + writes) per directed mesh link', fontsize=9.5, color=TXT, y=0.95)
+    fig.savefig(a.out, dpi=200); print('wrote', a.out)
 
 
 if __name__ == '__main__':
