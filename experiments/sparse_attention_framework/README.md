@@ -755,6 +755,20 @@ completed in about twenty minutes each (21:20-21:56, all passing the reference c
 complete at 64, 32 and 16 requesters; the 32- and 16-requester charts are redrawn (`stage6_line_8x8-3D_both_*_{32,16}req-one-header-per-burst.png`).
 Note (KB `DISCUSSION_2026-11-19_remote-write-serialisation.md` §6, 20:10 and 22:00).
 
+**Where dataflow B's channel time goes on the uniform 4x4 point (2026-11-23, user's question; records
+`stage6_linkmap/heatmap/bar_4x4-3D_both_uniform_16req-one-header-per-burst.png` and the marker run
+`stage6_{trace,gantt,table}_4x4-3D_MulticastQuery_uniform_16req-markers.*`, stage `step6_trace_4x4`, 532.2 GB/s with markers vs
+536.7 without).** Over the whole window the channels are 58 % used (max 71 %), while active 73 % (max 77 %): the loss is not the
+final reduction. On the 62.5 us window, the channels start at 2-3 % (header send, first job open); the owners finish their last
+job between 67 % (cluster 12, 6.6k rows) and 92 % (cluster 9, 10.0k rows), so the lightly loaded channels idle for up to a third
+of the window waiting for the heaviest one: the ±30 % per-channel row imbalance of sixteen independent query footprints (each
+query's 4096 tokens come in ~140 runs over 60-190 of the 2048 blocks, busiest channel 1.8-3.1x its mean; summing sixteen
+independent footprints leaves 0.70x..1.29x, exactly what a random relabelling of the channels gives; 1.11x at 64 queries). The
+tail from the last owner's job to the last merge is ~8 % of the window (~5 us). The requesters' merges complete in a staircase
+in cluster order (27, 30, 32, ... 98, 100 % of the window): all headers are sent at time zero and every owner serves its sixteen
+jobs in slot order, so requester 0's partials are back first and requester 15's last; throughput is unaffected, the per-query
+latency is spread over the window by the job order.
+
 **I1, the incremental merge (2026-11-20, kernel cfg `merge_incremental=1`, SDK `ssw_dataflow_b.h`).** The requester no
 longer waits for all partials and then runs a 64-owner pre-pass and 46 GEMMs: it folds each partial in as it arrives (core 0,
 between its owner-role steps): on the vector unit, one 8-lane vector per quantity, m' = max(m, m_o), e = exp(m - m'),
