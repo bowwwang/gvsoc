@@ -348,6 +348,7 @@ def stage_points(stage):
         B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_merge-incremental/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, merge_incremental=1, **B4)))
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_merge-incremental-run-ahead-4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, merge_incremental=1, run_ahead=4, **B4)))   # the job-gap question of 2026-11-24: does depth 4 close the gap before job k+2?
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_early-take/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, **B4)))   # I2b on the stack, for the job-gap check
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_job-order-rotate/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, job_order=1, **B4)))   # the fair order question of 2026-11-24: each owner starts its job scan at its own slot (baseline otherwise)
     elif stage == 'step6_trace_4x4':
         # Marker run for the user's question of 2026-11-23 (why dataflow B's channels are idle for part of the window on the
@@ -411,6 +412,12 @@ def stage_points(stage):
         for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
             pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_run-ahead-4-no-heavy-first/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2n, **B4)))
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_run-ahead-4-no-heavy-first/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2n, **B4)))
+        # I2b (2026-11-24, user: a waiting header and a free context mean the pulls go out now): early take on the kept stack
+        I2e = dict(I2n, early_take=1)
+        for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+            pts.append((s9wb, point(f'step7/4x4_B_{tag}_seed1_r16_early-take/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2e, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_early-take/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', **I2e, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_single_markers_early-take/t0', 'mem3d', 'T1024k_rl64_s1', rows='kv', compute='full', requesters=1, steps=1, attn='v3', trace_stages=1, **I2e, **B4)))
         # I7 (2026-11-20): partials announced by a header and pulled by the receiver (partial_pull=1), then the row-wise reducers
         # (reduce_tree=1); on the kept stack I1 + I8 + I2 (heavy-first off)
         s9wb5 = dict(s9wb, tcdm=512)                                   # 512 KiB local memory (user: feasible with a justification): four contexts, the landing ring, per-key merge state

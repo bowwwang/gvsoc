@@ -847,6 +847,20 @@ latency-distribution choice with no throughput effect: the gang order minimises 
 order equalises it at the cost of +41 % mean; the bias by cluster id only matters across rounds, where the round-robin scan
 pointer already serves later rounds in arrival order. Default stays 0.
 
+**I2b, early take (2026-11-24, user's rule "a waiting header and a free context mean the pulls go out now"; kernel cfg
+`early_take=1`, SDK `ssw_dataflow_b_sb.h`).** The trace question above showed the owner loop was serial per job: take (issue
+the list and Q pulls), open (wait for them, 0.3-1.3 us; issue the descriptors), returns and requester poll, then the next take,
+so job k+1's pulls never overlapped job k's open and the channel idled ~1 us after every short job, whatever the run-ahead
+depth. Now core 0 takes every waiting header into every free context before opening the current job. On the kept stack
+(I1 + I8 + I2), 4x4, 16 requesters, all passing the reference check: base 583.5 -> 650.9 GB/s (+11.6 %), real iid 555.7 ->
+593.7 (+6.8 %), query peak 6 447.0 -> 449.5 (+0.6 %, the hot owner's long jobs leave no gaps to close); single requester 220.1
+(one job per owner, nothing to take ahead; 220.4 with I1 alone, 240.2 with heavy-first on). The marker run on the iid point
+(`stage7_{trace,gantt,table}_4x4-3D_MulticastQuery_uniform_16req-markers-early-take.*`, 582.0 vs 532.2 GB/s with markers):
+cluster 15's jobs now open at 1.3, 4.8, 6.1, 8.3, 11.3 us instead of 1.0, 4.8, 7.7, 10.2, 13.8; the waits inside the opens
+fall from 12.8 to 4.7 us in total; cluster 15 has no gather gap over 0.3 us left; over the 16 channels the gather engines'
+idle time inside their active span drops from 17.4 % to 4.2 % and the window from 63.0 to 57.5 us. Heatmap
+`stage7_heatmap_4x4-3D_MulticastQuery_uniform_16req-stack-vs-early-take.png`. The kept stack is now I1 + I8 + I2 + I2b.
+
 **I7, the pull protocol and row-wise reducers (2026-11-20, kernel cfg `partial_pull=1` and `reduce_tree=1`, 512 KiB TCDM
 variant `_tcdm512` for the landing slots and the reducer state, SDK `ssw_dataflow_b_sb.h`).** An owner no longer writes its
 partial into the requester: it posts a 64-byte header (m, l, the partial's address, an acknowledge address) into the
