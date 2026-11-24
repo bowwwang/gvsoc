@@ -29,6 +29,7 @@
     "Dataflow A vs B on the 4x4 with uniform selection: NoC link load, channel utilisation, throughput",
     "Step 7, the owner pipeline on the 4x4: incremental merge, arrival ring, heavy-first, run-ahead, pull protocol, early take",
     "Where the time goes now: the owner's control core and its two roles; channel imbalance as the main concern",
+    "Step 8, the channel imbalance: the closed-batch metric, the levers, striping granularity on the 4x4 (uniform +14 %, convoy 2.0x)",
     "Where we stand against the literature"
    ],
    "**Timeline**",
@@ -326,13 +327,50 @@
    "left_width": 4.8
   },
   {
-   "title": "Status: utilisation reached, and why channel imbalance is now the main concern",
+   "title": "Status: utilisation after step 7, and why channel imbalance is the main concern",
    "bullets": [
     "4x4, 16 requesters, stack + early take, chip-level bandwidth used (921 GB/s available): base **71 %** (busiest channel 76 %, **85 %** while active), real iid **64 %** (79 %, 85 %), query peak 6 **49 %** (76 %, 79 %)",
     "What is left of the pipeline: 4 % idle inside the active span, worth 3-4 % at most. The imbalance costs 15-20 points: the busiest channel sets the window while the light ones finish early (random per batch on the uniform list, systematic on the skewed shapes: load skew 2.3)",
     "Levers, measured on the trace: **more queries in flight** (skew 1.29 → 1.21 at 32 → 1.11 at 64; in continuous operation the idle time becomes queueing delay); **64-token striping** (idle share 23 % → 11 %, runs per channel 35 → 24 tokens); **job split for the heaviest owners** (I6: an idle cluster reads part of a hot owner's rows over the nearly empty mesh, bound ~15 %); **selection-side cap** per (query, channel) as the research direction; replication only removes a hot channel's wall at a capacity cost; hashing the placement does nothing (sampling noise)",
-    "First: the **steady-state benchmark** (several queries per requester back to back) decides how much of the 23 % is real"
+    "Decision (user, 2026-11-24): the attention stage is a **closed batch per layer** (the dense stages are batched across sequences and sync the batch), so no steady-state or queries-in-flight benchmark; handle the imbalance directly in that metric"
    ]
+  },
+  {
+   "title": "Result: step 8, lever 1 — striping granularity (4x4, 16 requesters, kept stack)",
+   "left": [
+    {
+     "heading": "What the knob is"
+    },
+    {
+     "bullets": [
+      "The context is cut into blocks of N tokens, block b on channel b mod 16; a query's selected tokens come in topic segments of tens to hundreds of positions, so at 512 a segment lands on one channel, at 16 it spreads over all 16"
+     ]
+    },
+    {
+     "heading": "Measured, all passing"
+    },
+    {
+     "bullets": [
+      "Uniform (real iid): 586 → **670 GB/s (+14 %)** at 16-token blocks; skew 1.22 → 1.04; chip-level use 64 → 73 %",
+      "Convoy (real, queries share topics): 314 → 488 → **635 GB/s (2.0x)**; skew 2.33 → 1.15; chip use 34 → 69 %",
+      "No DRAM cost down to 16 tokens (activations per row 0.62 → 0.53); at 4 tokens 1.31 and −4 %: **knee between 16 and 4**; 1 token fails the gather engine's index alignment",
+      "The synthetic shapes dissolve by construction (hotness defined per 512-block owner; the base's 512 point was a lucky draw, skew 1.08): compare on real traces or several seeds"
+     ]
+    },
+    {
+     "heading": "Trade-off on the 8x8"
+    },
+    {
+     "bullets": [
+      "All 64 owners per query with ~64 tokens each → more partials, smaller jobs; decision pending: 16-token striping as the default"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_line_4x4-3D_MulticastQuery_convoy-uniform-synthetic_16req-striping-block.png",
+    "caption": "Rate over the chip window vs striping block; below, the busiest channel's rows over the mean (the measured load skew)"
+   },
+   "left_width": 4.6
   },
   {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
@@ -362,9 +400,9 @@
   {
    "title": "Next step",
    "bullets": [
-    "**Steady-state benchmark** on the three 4x4 shapes (several queries per requester back to back): how much of the channel idle time is a closed-batch artefact",
-    "The **single 8x8 run** of the kept stack (I1 + I8 + I2 + I2b + I2c) at 64 requesters",
-    "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order); which balancing lever next (striping block, job split I6)",
+    "**Striping granularity as the default** (16-token blocks), then lever 2: the job split for the heaviest owners (I6) on the 4x4",
+    "The **single 8x8 run** of the kept stack (I1 + I8 + I2 + I2b + I2c) at 64 requesters, with 512- and 16-token striping: where the smaller jobs take the gain back; measure core 0's requester role there (merge core if needed)",
+    "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order)",
     "Then step 6 phases 2 and 3 on the corrected baseline"
    ]
   },
@@ -397,6 +435,11 @@
    "title": "Backup: the corrected B baseline at 16 requesters, 8x8, query-peak sweep",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_line_8x8-3D_both_query-peak-sweep_16req-one-header-per-burst.png",
    "caption": "A not rerun at 16 and 32 requesters (user's decision); the three B points of this chart were the 'hung' ones"
+  },
+  {
+   "title": "Backup: convoy trace, per-channel used/available, 512- vs 16-token striping",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_4x4-3D_MulticastQuery_convoy_16req-stripe512-vs-stripe16.png",
+   "caption": "19.1k rows on cluster 10 and 1.7k on cluster 4 at 512 tokens; 5.3k-9.4k at 16 tokens; window 107 → 53 us"
   }
  ]
 }

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / 'sparse_attention_framework'
 RAWS = Path(__file__).resolve().parents[2] / 'soft_hier_sdk/implementation/build/sparse_sweep/saf'
 SHAPES = [('lsa-convoy', 'convoy (real trace, queries share topics)', '#A8322C'), ('lsa-iid', 'uniform (real iid trace)', '#168638'),
           ('share0.25_owners16_peak2.4', 'synthetic base (hot share 0.25)', '#9fc5e8'), ('share0.25_owners16_peak6', 'synthetic query peak 6', '#F29545')]
-BLOCKS = [512, 128, 64, 16, 4, 1]
+BLOCKS = [512, 128, 64, 16, 4]
 
 
 def saf_of(point):
@@ -54,7 +54,7 @@ def main():
             continue
         ax.plot([p[0] for p in pts], [p[1] for p in pts], '-o', color=col, ms=5, label=label)
         for x, g, skew, act in pts:
-            ax.annotate(f'{g:.0f}', (x, g), textcoords='offset points', xytext=(0, 5), ha='center', fontsize=6.5)
+            ax.annotate(f'{g:.0f}', (x, g), textcoords='offset points', xytext=(8 if tag == 'lsa-convoy' else -8 if tag.startswith('share0.25_owners16_peak6') else 0, 5), ha='center', fontsize=6.5, color=col)
         ax2.plot([p[0] for p in pts], [p[2] for p in pts], '-o', color=col, ms=4)
     ax.set_ylabel('GB/s of rows read over the chip window', fontsize=7.5); ax.tick_params(labelsize=7); plt.setp(ax.get_xticklabels(), visible=False)
     ax.legend(fontsize=7, frameon=False, loc='lower right'); ax.set_title(f'{a.mesh}, 3D memory-on-logic, dataflow B with the step-7 stack, 16 requesters: striping granularity', fontsize=8.5)
