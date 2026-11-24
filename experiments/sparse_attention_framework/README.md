@@ -823,6 +823,19 @@ depth without heavy-first (points `..._run-ahead-4-no-heavy-first`): base 585.3 
 base: the 4x4 at 16 requesters is bound by the hot owner's channel, and these items only trim the chain around each job.
 The stack kept for the next items is I1 + I8 + I2 (run-ahead 4) with heavy-first off (an option for the single-query latency).
 
+**I1 verified in the trace at 16 requesters (2026-11-24, user's request; 4x4, uniform real iid trace; marker runs
+`stage6_trace_4x4-3D_MulticastQuery_uniform_16req-markers` = baseline, 532.2 GB/s, and
+`step7_owner_pipeline/stage7_trace_4x4-3D_MulticastQuery_uniform_16req-markers-merge-incremental`, 536.4 GB/s, stage
+`step7_trace_4x4`; per-requester figure `stage7_gantt_..._requesters6-15-baseline-vs-merge-incremental.png`).** Per requester,
+its 16 partials arrive spread over 6-15 us. Baseline: one merge after the last partial, 1.2-3.5 us of core-0 time, and it
+starts only when core 0 is between owner jobs: 1.3-7.1 us after the last partial (mean 3.1). Incremental: 16 folds of ~0.2 us
+as the partials arrive plus a 0.45 us final step; total core-0 merge time 3.3 us instead of 1.7 (every fold has a fixed cost),
+but the step after the last partial shrinks from 1.2-3.5 us to 0.45 us when core 0 is free. Where core 0 is still inside an
+owner job when the last partial lands (requesters 0-11), the last fold waits for that job and the tail stays 2-7 us; for the
+requesters whose owner role has finished (12-15, the ones that close the window) the tail drops from 1.3-1.4 to 0.4-0.5 us.
+Hence +0.8 % on the window at 16 requesters (the last requester's tail) and +9 % for a single query (core 0 always free). The
+doubled core-0 merge time is the cost to watch on the 8x8 (46-64 folds per query).
+
 **I7, the pull protocol and row-wise reducers (2026-11-20, kernel cfg `partial_pull=1` and `reduce_tree=1`, 512 KiB TCDM
 variant `_tcdm512` for the landing slots and the reducer state, SDK `ssw_dataflow_b_sb.h`).** An owner no longer writes its
 partial into the requester: it posts a 64-byte header (m, l, the partial's address, an acknowledge address) into the
