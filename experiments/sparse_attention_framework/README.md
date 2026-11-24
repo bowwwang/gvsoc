@@ -861,6 +861,22 @@ fall from 12.8 to 4.7 us in total; cluster 15 has no gather gap over 0.3 us left
 idle time inside their active span drops from 17.4 % to 4.2 % and the window from 63.0 to 57.5 us. Heatmap
 `stage7_heatmap_4x4-3D_MulticastQuery_uniform_16req-stack-vs-early-take.png`. The kept stack is now I1 + I8 + I2 + I2b.
 
+**I2c, take first (2026-11-24, user's rule "the owner role has priority over the requester role's reduction"; kernel cfg
+`fold_budget=1`, SDK `ssw_dataflow_b.h`).** After early take, 71 % of the remaining gather gaps (18.9 of 26.5 us over the 16
+channels) followed requester-role work on core 0: a burst of jobs ending together frees contexts while core 0 is folding its
+own query's partials (0.15 us each) or running its final merge, and nothing is taken or opened until it returns to the loop
+head. Now the poll folds at most one partial per visit, so the owner loop (take, open) runs between folds. On the kept stack
++ early take, 4x4, 16 requesters, all passing: base 650.9 -> 664.4 GB/s (+2.1 %), query peak 6 449.5 -> 455.8 (+1.4 %), real
+iid 593.7 -> 586.1 (−1.3 %; the marker runs say +0.4 %: noise), single requester unchanged. In the iid marker run
+(`stage7_{trace,gantt,table}_4x4-3D_MulticastQuery_uniform_16req-markers-take-first.*`) the gaps over 0.3 us fall from 29
+(26.5 us) to 14 (8.8 us) and the requester-role ones from 15 (18.9 us) to 3 (2.2 us); the busiest channel's gaps 2.0 -> 0.5 us
+in a 53 us span, which is why the window moves little (57.5 -> 57.3 us): the pipeline is now clean on the 4x4 and the
+window is the channel imbalance. Kept (the insurance for the 8x8, 46-64 folds per query): stack = I1 + I8 + I2 + I2b + I2c.
+The reduction's matrix part (two 128x8x8 RedMule commands per fold, 32 per cluster per query) takes 1.8 % of the RedMule's
+time (RedMule 40 % busy, transpose 27 %, softmax cores 25 % each, channel 72 %, busiest 90 %): the cost is the core-0 work
+around it, not the tensor work. Beyond I2c: a merge core among the idle softmax cores (software), and a doorbell counter in
+the scoreboard bumped by landing partials (hardware) so folds start without polling.
+
 **I7, the pull protocol and row-wise reducers (2026-11-20, kernel cfg `partial_pull=1` and `reduce_tree=1`, 512 KiB TCDM
 variant `_tcdm512` for the landing slots and the reducer state, SDK `ssw_dataflow_b_sb.h`).** An owner no longer writes its
 partial into the requester: it posts a 64-byte header (m, l, the partial's address, an acknowledge address) into the
