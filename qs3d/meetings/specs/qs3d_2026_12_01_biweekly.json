@@ -1,0 +1,401 @@
+{
+ "template": "/scratch2/bowwang/knowledge-base/notes/general/assets/pulp-deck/pulp_template.pptx",
+ "output": "../qs3d_2026_12_01_biweekly.pptx",
+ "footer": "QuantSparse 3D - Bowen Wang, Chi Zhang",
+ "title": {
+  "text": "QuantSparse3D 2026-12-01 Bi-weekly",
+  "subtitle": "Integrated Systems Laboratory (ETH Zürich)",
+  "people": [
+   [
+    "Bowen Wang",
+    "bowwang@iis.ee.ethz.ch"
+   ],
+   [
+    "Chi Zhang",
+    "chizhang@iis.ee.ethz.ch"
+   ],
+   [],
+   [
+    "Luca Benini",
+    "lbenini@iis.ee.ethz.ch"
+   ]
+  ]
+ },
+ "agenda": {
+  "bullets": [
+   "**Progress Update**",
+   [
+    "Step 6 close-out: a defect in the model's write path, the corrected dataflow-B baseline, the 'hangs' that were a report phase",
+    "Dataflow A vs B on the 4x4 with uniform selection: NoC link load, channel utilisation, throughput",
+    "Step 7, the owner pipeline on the 4x4: incremental merge, arrival ring, heavy-first, run-ahead, pull protocol, early take",
+    "Where the time goes now: the owner's control core and its two roles; channel imbalance as the main concern",
+    "Where we stand against the literature"
+   ],
+   "**Timeline**",
+   "**Discussion**"
+  ],
+  "timeline": {
+   "start": "2025-02",
+   "end": "2027-02",
+   "month": 22,
+   "phases": [
+    {
+     "name": "Literature Review",
+     "from": "2025-02",
+     "to": "2025-04",
+     "color": "#d9d9d9"
+    },
+    {
+     "name": "WP1",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#c6e2ea",
+     "done_until": "2026-06",
+     "done_color": "#c6e2ea"
+    },
+    {
+     "name": "WP2",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#d7dcc0"
+    },
+    {
+     "name": "WP3",
+     "from": "2026-06",
+     "to": "2027-02",
+     "color": "#e8a6a6"
+    }
+   ]
+  }
+ },
+ "slides": [
+  {
+   "title": "Recap: where things stood on 2026-11-17",
+   "bullets": [
+    "8x8 series on the 64-query traces: dataflow B (owner computes, requester merges) beats A (requester gathers) by **1.3x to 1.7x** at 64 requesters; B is bound by the hot owner's channel on the skewed shapes, A by its return traffic",
+    "Step 6 (selection-distribution sweep) in progress: hot-owner share, owners per query, query peak as measured axes",
+    "Step 7 plan reviewed with the user: the owner pipeline, in the order I1 incremental merge → I8 arrival ring → I3 heavy-first → I2 run-ahead → I7 pull protocol; I4 dropped, I5/I6 later; **develop and measure on the 4x4, the 8x8 once for the best design**",
+    "Rules kept: every result with per-channel used/available bandwidth; link maps on one 0..64 GB/s scale; plain-language notes in the KB"
+   ]
+  },
+  {
+   "title": "Status: a defect in the model's write path (I0) and the corrected B baseline",
+   "left": [
+    {
+     "heading": "What was found (2026-11-19)"
+    },
+    {
+     "bullets": [
+      "The NoC ingress bridge cut every remote write into single-beat bursts: one address flit per 64 B, two wide flits per beat → the 2 KiB partial results crawled back to the requesters",
+      "Fixed: one address flit per burst (variant `_wb`); the NI cuts data flits at 64-B lines; validated on the 4x4 first (reference check, straddling-write guard)"
+     ]
+    },
+    {
+     "heading": "Effect on dataflow B (8x8, 64 requesters)"
+    },
+    {
+     "bullets": [
+      "**+1 to +8 %**, most where many partials return at once (owners per query 64: +7.7 %); A untouched (reads only)",
+      "Every B number since is on this baseline; the 32- and 16-requester B points re-measured"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_line_8x8-3D_both_hot-share-sweep_64req-one-header-per-burst.png",
+    "caption": "8x8, 64 requesters, hot-owner share sweep with the corrected B series (one header per burst)"
+   },
+   "left_width": 4.6
+  },
+  {
+   "title": "Status: the four 'hangs' that were a report phase",
+   "bullets": [
+    "Four 8x8 B points (owners 64, query peak 1 and 16 at 16 requesters, query peak 16 at 32) stopped producing events for hours; killed as hangs, 32 GB of recorder databases removed",
+    "The marker rerun showed every cluster had finished its window and end sequence: the run was in the **post-window report phase**: 64 global barriers, one cluster at a time printing ~1300 characters through the remote console register at ~100 ns each = 138 us per cluster, **8.8 ms of idle simulated time** on the 8x8 while the memory recorder keeps sampling → hours of wall time, no visible event",
+    "Fix in the kernel and the harness, no model change: the result lines travel over the zero-cost `annot` channel (three characters per event, every cluster at once), reassembled by the run step and the analyzer → the four shapes completed in **~20 minutes each**: 16 requesters owners 64 {green|832.5 GB/s}, peak 1 {green|834.5}, peak 16 {green|698.9}; 32 requesters peak 16 {green|905.6}. The step-6 B baseline is complete at 64, 32 and 16 requesters",
+    "Lesson: a quiet run with growing recorder databases is idle, not stuck; check the end-sequence markers before calling it a deadlock"
+   ]
+  },
+  {
+   "title": "Result: dataflow A vs B on the 4x4, uniform selection, 16 requesters: the NoC",
+   "left": [
+    {
+     "heading": "Setting"
+    },
+    {
+     "bullets": [
+      "Real iid list (independent query topics: every channel holds an equal share of the selected rows), full attention, 3D memory-on-logic, backdoor preload; B with the corrected write path"
+     ]
+    },
+    {
+     "heading": "NoC link load (data flits, 0..64 GB/s scale)"
+    },
+    {
+     "bullets": [
+      "A: every selected row crosses the mesh → busiest link **26.5 GB/s**, 81 MiB over the mesh, **2.54 B per useful byte**",
+      "B: only headers, list words and 2 KiB partials travel → busiest link **2.3 GB/s**, 5 MiB, **0.08 B per useful byte**",
+      "A 370 GB/s, 90.7 us → B **537 GB/s, 62.5 us: 1.45x** (1.50x with the step-7 stack of the time)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_linkmap_4x4-3D_both_uniform_16req-one-header-per-burst.png",
+    "caption": "Per directed mesh link, read-data returns + writes averaged over the chip window; channel reads that stay local (B) are not on it"
+   },
+   "left_width": 4.3
+  },
+  {
+   "title": "Result: dataflow A vs B on the 4x4, uniform selection: channels and throughput",
+   "left": [
+    {
+     "heading": "Per-channel bandwidth used / available (57.6 GB/s)"
+    },
+    {
+     "bullets": [
+      "A: **40 %** over the window (max 49), **43 %** while a channel is active → the requester-side gather queue and the return path pace the channels although they are active 89-98 % of the window",
+      "B: **58 %** over the window (max 71), **73 %** while active → the shortfall is the channels waiting at the start and the tail of the window, not pacing"
+     ]
+    },
+    {
+     "heading": "Speed-up A → B, for the record"
+    },
+    {
+     "bullets": [
+      "8x8, 64 requesters, seven shapes: **1.28x to 1.67x, median 1.51x**; single query latency 41.7 → 10.2 us (**4.1x**)",
+      "B gains most where A is bound by its return traffic (hot share 0.55/0.85, query peak 1) and least where the busiest owner bounds both (owners 64: 1.28x)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_bar_4x4-3D_both_uniform_16req-one-header-per-burst.png",
+    "caption": "Rows read over the chip window; dashed: all 16 channels at their available bandwidth (921 GB/s). Heatmap in the backup"
+   },
+   "left_width": 4.6
+  },
+  {
+   "title": "Result: step 7 on the 4x4, the first four items (16 requesters, B after I0 as the base)",
+   "left": [
+    {
+     "heading": "What each does, and what it gave"
+    },
+    {
+     "bullets": [
+      "**I1 incremental merge**: fold each partial as it arrives instead of after the last one → one query **+9 %** (tail after the last partial 1.5 → 0.5 us); 16 requesters +1 to +2 %",
+      "**I8 arrival ring**: owners take a ticket and post their id → fold in arrival order without scanning; neutral on the 4x4 (16 slots), kept for the 8x8 (64)",
+      "**I3 heavy-first**: headers to the owners with the most rows first → one query **+11 %**, but −1 to −2 % at 16 requesters (every owner gets all the heavy jobs at once); optional",
+      "**I2 run-ahead 4**: four jobs in flight per owner → +2 to +3.5 % on short or uneven shapes, nothing at the base"
+     ]
+    },
+    {
+     "heading": "Reading"
+    },
+    {
+     "bullets": [
+      "At 16 requesters the window is set by the heaviest owner; these items trim the chain around each job → a few %. For one query the chain is everything → +19 % combined"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step7_owner_pipeline/stage7_gantt_4x4-3D_MulticastQuery_uniform_16req-markers-requesters6-15-baseline-vs-merge-incremental.png",
+    "caption": "I1 verified in the 16-requester trace: purple merge work spread along the arrivals; the step after the last partial 1.3 → 0.5 us where core 0 is free (requester 15), unchanged where it is inside an owner job (requester 6)"
+   },
+   "left_width": 4.6
+  },
+  {
+   "title": "Result: I7, the pull protocol and row-wise reducers: measured, slower on the 4x4",
+   "left": [
+    {
+     "heading": "What it is"
+    },
+    {
+     "bullets": [
+      "An owner announces its partial with a 64 B header; the receiver pulls it into a landing slot when it has one and acknowledges; the lightest owner of each mesh row folds its row's partials and forwards one (512 KiB TCDM variant)",
+      "Four passes of fixes on the 4x4, the last a runtime macro without parentheses that mis-addressed the flag read (every third-pass point 'hung')"
+     ]
+    },
+    {
+     "heading": "Numbers vs the stack I1 + I8 + I2"
+    },
+    {
+     "bullets": [
+      "Pull: base {red|−19 %}, query peak 6 {red|−11 %}, real iid {red|−12 %}, one query {red|−26 %}; reducers about the same (−14 / −11 / −12 / −31 %)",
+      "Why: the owners' jobs are unchanged, but every partial now costs a round trip on the requester's critical path (first fold at 4.9 us instead of 2.9, tail 2.4 instead of 0.7 us); on the 4x4 there is no return-wave contention to remove (15 partials of 2 KiB per query)",
+      "Its target exists only on the 8x8 (46-64 partials per query) → **decision: one 8x8 point, or drop**"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step7_owner_pipeline/stage7_gantt_4x4-3D_MulticastQuery_single_partial-pull.png",
+    "caption": "One requester with the pull protocol: window 11.7 us vs 8.6 us with the stack"
+   },
+   "left_width": 4.8
+  },
+  {
+   "title": "Result: where B's channel time goes (uniform 4x4 point, closed batch of 16 queries)",
+   "left": [
+    {
+     "heading": "From the marker run (63 us window)"
+    },
+    {
+     "bullets": [
+      "Every channel starts within 2-3 % (header send, first job open)",
+      "Owners finish their last job between **67 %** (cluster 12, 6.6k rows) and **92 %** (cluster 9, 10.0k rows) of the window: the light channels idle up to a third of the window waiting for the heaviest one",
+      "The reduction tail after the last owner's job is a few percent (last merge 1.5 us after the last rows)",
+      "So: not the reduction, but the ±30 % per-channel row imbalance of sixteen independent query footprints (0.70x..1.29x, exactly what a random relabelling gives; 1.11x at 64 queries)"
+     ]
+    },
+    {
+     "heading": "The staircase of merges"
+    },
+    {
+     "bullets": [
+      "Every owner serves its mailbox in requester order → queries complete at 13, 19, 22 ... 63 us (mean 40.5). A rotated start per owner (`job_order=1`, measured): completions 51-63 us, mean 57.2, **window unchanged** → a latency-distribution choice, no throughput effect; default kept"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_gantt_4x4-3D_MulticastQuery_uniform_16req-markers.png",
+    "caption": "Bottom panel: owner jobs (blue), merges (purple), waiting (grey) of the 16 clusters; the staircase and the idle tails of clusters 12-15"
+   },
+   "left_width": 4.6
+  },
+  {
+   "title": "Result: I2b, early take — the gap before a job and its real cause",
+   "left": [
+    {
+     "heading": "The question from the trace (cluster 15, job 2 at 7.6 us, channel idle 1 us)"
+    },
+    {
+     "bullets": [
+      "Not an empty mailbox (all headers land by 0.6 us), not the context limit (run-ahead 4 gave the same timing)",
+      "The owner loop was serial per job: take (pull list and Q) → open (wait for them 0.3-1.3 us, issue descriptors) → returns, requester poll → next take. Job k+1's pulls never overlapped job k's open"
+     ]
+    },
+    {
+     "heading": "The fix (user's rule: a waiting header and a free context mean the pulls go out now)"
+    },
+    {
+     "bullets": [
+      "Core 0 takes every waiting header into every free context before opening the current job",
+      "4x4, 16 requesters, on the stack: base **583.5 → 650.9 GB/s (+11.6 %)**, real iid **555.7 → 593.7 (+6.8 %)**, query peak 6 +0.6 % (the hot owner's long jobs have no gaps); one query neutral",
+      "In the trace: gather engines' idle time inside their active span **17.4 % → 4.2 %**, window 63.0 → 57.5 us; channels **85 %** used while active"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step7_owner_pipeline/stage7_heatmap_4x4-3D_MulticastQuery_uniform_16req-stack-vs-early-take.png",
+    "caption": "Per-channel used/available, stack (left) vs stack + early take (right); kept stack: I1 + I8 + I2 + I2b"
+   },
+   "left_width": 4.6
+  },
+  {
+   "title": "Status: the owner's control core has two roles, and the remaining gaps are the second one",
+   "left": [
+    {
+     "heading": "What core 0 does"
+    },
+    {
+     "bullets": [
+      "**Owner role**: take jobs, open them (descriptors to the gather engine, GEMMs and softmax to the scoreboard), return partials",
+      "**Requester role**: send its own query's headers, fold the 16 partials as they come back (0.15 us each), final merge",
+      "Both run in one loop on one core, neither interrupts the other"
+     ]
+    },
+    {
+     "heading": "How that makes a gap"
+    },
+    {
+     "bullets": [
+      "Jobs 7, 8, 9 end together and free their contexts; core 0 is inside the requester poll folding 8 partials (1.3 us); the gather engine runs out of rows; only back at the loop head does it take and open job 11 → **0.9 us gap**",
+      "Over the 16 channels: **71 %** of the remaining idle time (18.9 of 26.5 us) has a fold or final merge on core 0 right before it"
+     ]
+    },
+    {
+     "heading": "Plan: take before fold"
+    },
+    {
+     "bullets": [
+      "Fold one partial, then check mailbox and contexts and take if possible, then fold the next: the owner side never waits more than ~0.2 us. Small change; needed before the 8x8, where a query has 46-64 folds (7-10 us of core-0 time)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step7_owner_pipeline/stage7_gantt_4x4-3D_MulticastQuery_uniform_16req-markers-early-take-cluster9-core0.png",
+    "caption": "Cluster 9 in the early-take run: the two gaps in its row stream sit right after its requester-role work"
+   },
+   "left_width": 4.8
+  },
+  {
+   "title": "Status: utilisation reached, and why channel imbalance is now the main concern",
+   "bullets": [
+    "4x4, 16 requesters, stack + early take, chip-level bandwidth used (921 GB/s available): base **71 %** (busiest channel 76 %, **85 %** while active), real iid **64 %** (79 %, 85 %), query peak 6 **49 %** (76 %, 79 %)",
+    "What is left of the pipeline: 4 % idle inside the active span, worth 3-4 % at most. The imbalance costs 15-20 points: the busiest channel sets the window while the light ones finish early (random per batch on the uniform list, systematic on the skewed shapes: load skew 2.3)",
+    "Levers, measured on the trace: **more queries in flight** (skew 1.29 → 1.21 at 32 → 1.11 at 64; in continuous operation the idle time becomes queueing delay); **64-token striping** (idle share 23 % → 11 %, runs per channel 35 → 24 tokens); **job split for the heaviest owners** (I6: an idle cluster reads part of a hot owner's rows over the nearly empty mesh, bound ~15 %); **selection-side cap** per (query, channel) as the research direction; replication only removes a hot channel's wall at a capacity cost; hashing the placement does nothing (sampling noise)",
+    "First: the **steady-state benchmark** (several queries per requester back to back) decides how much of the 23 % is real"
+   ]
+  },
+  {
+   "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
+   "left": [
+    {
+     "heading": "Rediscovered (cite, do not claim)"
+    },
+    {
+     "bullets": [
+      "Ship the data or ship the query: data vs query shipping (SIGMOD 1996); pass-KV vs pass-Q context parallelism (Meta, MLSys 2025), chosen per request",
+      "Owner computes + online-softmax merge: Flash-Decoding, DistAttention, Star Attention; in hardware AMMA (MICRO 2026) and Helios (2026: 4x4 mesh of engines each with a hybrid-bonded 3D-DRAM slice)",
+      "Striping, query multicast, credit-based slots: MeshKV (ICCD 2026); the platform itself: d-Matrix Raptor, Stratum, ATLAS, Tri-Stack-PIM"
+     ]
+    },
+    {
+     "heading": "Frontier, as far as the snapshot shows"
+    },
+    {
+     "bullets": [
+      "The A-vs-B crossover for **token-sparse** attention over a striped KV on a mesh with per-cluster 3D DRAM, as a function of the measured selection distribution, with cycle-level contention (LongSight, KARAT pin a request to one device; HiSparse, XM-Sparse gather to a GPU; the mesh papers are dense)",
+      "To make it clearly frontier: a per-(query, owner) hybrid rule; the pinned placement as a baseline; DSA/NSA selections next to LSA; the 8x8 return-wave study"
+     ]
+    }
+   ],
+   "left_width": 8.75
+  },
+  {
+   "title": "Next step",
+   "bullets": [
+    "**Steady-state benchmark** on the three 4x4 shapes (several queries per requester back to back): how much of the channel idle time is a closed-batch artefact",
+    "**Take before fold** (I2c) on the 4x4, then the **single 8x8 run** of the kept stack (I1 + I8 + I2 + I2b) at 64 requesters",
+    "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order); which balancing lever next (striping block, job split I6)",
+    "Then step 6 phases 2 and 3 on the corrected baseline"
+   ]
+  },
+  {
+   "title": "Backup: 4x4, uniform selection, per-channel used/available, A vs B",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_heatmap_4x4-3D_both_uniform_16req-one-header-per-burst.png",
+   "caption": "Top: over the whole window; bottom: over each channel's active span (text: % and the span as % of the window)"
+  },
+  {
+   "title": "Backup: the early-take run, all clusters (uniform, 16 requesters)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step7_owner_pipeline/stage7_gantt_4x4-3D_MulticastQuery_uniform_16req-markers-early-take.png",
+   "caption": "582 GB/s with markers (594 without); cluster 9 above, all clusters below"
+  },
+  {
+   "title": "Backup: step-7 numbers on the 4x4 (GB/s over the chip window, 16 requesters unless noted)",
+   "bullets": [
+    "B after I0 (base / query peak 6 / real iid / one query): 573.7 / 433.5 / 536.7 / 202.3",
+    "I1: 583.5 / 436.6 / 544.4 / 220.4; I1+I8: 585.3 / 436.6 / 545.8 / 219.8; I1+I8+I3: 571.9 / 431.5 / 536.8 / 243.6",
+    "I1+I8+I3+I2 (run-ahead 4): 588.6 / 446.8 / 546.8 / 240.2; I1+I8+I2 (stack, heavy-first off): 583.5 / 447.0 / 555.7",
+    "I7 pull on the stack: 472.3 / 398.2 / 487.2 / 177.7; I7 reducers: 501.8 / 396.5 / 488.6 / 167.0",
+    "**I1+I8+I2+I2b (kept stack): 650.9 / 449.5 / 593.7 / 220.1**; A for reference: 344.4 / 342.2 / 369.9"
+   ]
+  },
+  {
+   "title": "Backup: stack vs stack + early take, per-channel used/available (uniform, 16 requesters)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step7_owner_pipeline/stage7_heatmap_4x4-3D_MulticastQuery_uniform_16req-stack-vs-early-take.png",
+   "caption": "Early take lifts the channels from 74 to 85 % while active and from 60 to 64 % over the window; the busiest channel (cluster 9) still sets the window"
+  },
+  {
+   "title": "Backup: the corrected B baseline at 16 requesters, 8x8, query-peak sweep",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step6_selection_distribution/stage6_line_8x8-3D_both_query-peak-sweep_16req-one-header-per-burst.png",
+   "caption": "A not rerun at 16 and 32 requesters (user's decision); the three B points of this chart were the 'hung' ones"
+  }
+ ]
+}
