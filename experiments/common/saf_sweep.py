@@ -351,6 +351,17 @@ def stage_points(stage):
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_early-take/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, **B4)))   # I2b on the stack, for the job-gap check
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_take-first/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1, **B4)))   # I2c on the stack
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_job-order-rotate/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, job_order=1, **B4)))   # the fair order question of 2026-11-24: each owner starts its job scan at its own slot (baseline otherwise)
+    elif stage == 'step8_4x4':
+        # Step 8 (2026-11-24, user: handle the channel imbalance directly, in the closed batch that the per-layer sync imposes):
+        # lever 1, the striping granularity. The kept step-7 stack (I1 + I8 + I2 + I2b + I2c), the three 4x4 shapes at 16
+        # requesters, 128-, 64- and 16-token blocks against the 512-token reference (the step-7 take-first points).
+        s9wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1}
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        stack = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        for sb in (128, 64, 16):
+            for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
+                pts.append((s9wb, point(f'step8/4x4_B_{tag}_seed1_r16_stripe{sb}/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=sb, **stack, **B4)))
+            pts.append((s9wb, point(f'step8/4x4_B_lsa-iid_seed1_r16_stripe{sb}/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=sb, **stack, **B4)))
     elif stage == 'step6_trace_4x4':
         # Marker run for the user's question of 2026-11-23 (why dataflow B's channels are idle for part of the window on the
         # uniform trace): B on the 4x4 real iid trace at 16 requesters, coarse markers, same settings as the headline point.
@@ -586,7 +597,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
