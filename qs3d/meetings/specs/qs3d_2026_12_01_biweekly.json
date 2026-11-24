@@ -25,11 +25,10 @@
   "bullets": [
    "**Progress Update**",
    [
-    "Step 6 close-out: a defect in the model's write path, the corrected dataflow-B baseline, the 'hangs' that were a report phase",
-    "Dataflow A vs B on the 4x4 with uniform selection: NoC link load, channel utilisation, throughput",
-    "Step 7, the owner pipeline on the 4x4: incremental merge, arrival ring, heavy-first, run-ahead, pull protocol, early take",
-    "Where the time goes now: the owner's control core and its two roles; channel imbalance as the main concern",
-    "Step 8, the channel imbalance: the closed-batch metric, the levers, striping granularity on the 4x4 (uniform +14 %, convoy 2.0x)",
+    "Step 6 close-out: the model's write path, the corrected B baseline, the 'hangs' that were a report phase",
+    "Dataflow A vs B on the 4x4, uniform selection: NoC load, channel utilisation, throughput",
+    "Step 7 on the 4x4: incremental merge, arrival ring, run-ahead, pull protocol, early take, take first",
+    "Core 0's two roles; the closed-batch metric; step 8: striping granularity (uniform +14 %, convoy 2.0x)",
     "Where we stand against the literature"
    ],
    "**Timeline**",
