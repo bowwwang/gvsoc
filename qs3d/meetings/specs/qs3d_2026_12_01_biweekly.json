@@ -310,11 +310,12 @@
      ]
     },
     {
-     "heading": "Plan: take before fold"
+     "heading": "Take first, and what the reduction needs"
     },
     {
      "bullets": [
-      "Fold one partial, then check mailbox and contexts and take if possible, then fold the next: the owner side never waits more than ~0.2 us. Small change; needed before the 8x8, where a query has 46-64 folds (7-10 us of core-0 time)"
+      "**Done (I2c, `fold_budget=1`)**: one fold per poll visit, the owner loop in between → requester-role gaps **18.9 → 2.2 us**, all gaps 26.5 → 8.8 us; base **+2.1 %**, query peak 6 +1.4 %, iid noise: the pipeline is clean on the 4x4, the window is the imbalance. Insurance for the 8x8 (46-64 folds per query)",
+      "The fold's matrix part (two 128x8x8 RedMule commands) is 1.8 % of the tensor unit's time (RedMule 40 % busy, transpose 27 %, softmax cores 25 %, channel 72 %): the cost is the core-0 work around it. Next levels: a merge core among the idle softmax cores (software); a scoreboard doorbell counter bumped by landing partials (hardware) so folds start without polling"
      ]
     }
    ],
@@ -362,7 +363,7 @@
    "title": "Next step",
    "bullets": [
     "**Steady-state benchmark** on the three 4x4 shapes (several queries per requester back to back): how much of the channel idle time is a closed-batch artefact",
-    "**Take before fold** (I2c) on the 4x4, then the **single 8x8 run** of the kept stack (I1 + I8 + I2 + I2b) at 64 requesters",
+    "The **single 8x8 run** of the kept stack (I1 + I8 + I2 + I2b + I2c) at 64 requesters",
     "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order); which balancing lever next (striping block, job split I6)",
     "Then step 6 phases 2 and 3 on the corrected baseline"
    ]
@@ -384,7 +385,7 @@
     "I1: 583.5 / 436.6 / 544.4 / 220.4; I1+I8: 585.3 / 436.6 / 545.8 / 219.8; I1+I8+I3: 571.9 / 431.5 / 536.8 / 243.6",
     "I1+I8+I3+I2 (run-ahead 4): 588.6 / 446.8 / 546.8 / 240.2; I1+I8+I2 (stack, heavy-first off): 583.5 / 447.0 / 555.7",
     "I7 pull on the stack: 472.3 / 398.2 / 487.2 / 177.7; I7 reducers: 501.8 / 396.5 / 488.6 / 167.0",
-    "**I1+I8+I2+I2b (kept stack): 650.9 / 449.5 / 593.7 / 220.1**; A for reference: 344.4 / 342.2 / 369.9"
+    "**I1+I8+I2+I2b (early take): 650.9 / 449.5 / 593.7 / 220.1; + I2c (take first, kept stack): 664.4 / 455.8 / 586.1 / 220.4**; A for reference: 344.4 / 342.2 / 369.9"
    ]
   },
   {
