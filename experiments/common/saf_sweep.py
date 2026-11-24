@@ -347,6 +347,7 @@ def stage_points(stage):
         s9wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1}
         B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
         pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_merge-incremental/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, merge_incremental=1, **B4)))
+        pts.append((s9wb, point('step7/4x4_B_lsa-iid_seed1_r16_markers_job-order-rotate/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', trace_stages=1, job_order=1, **B4)))   # the fair order question of 2026-11-24: each owner starts its job scan at its own slot (baseline otherwise)
     elif stage == 'step6_trace_4x4':
         # Marker run for the user's question of 2026-11-23 (why dataflow B's channels are idle for part of the window on the
         # uniform trace): B on the 4x4 real iid trace at 16 requesters, coarse markers, same settings as the headline point.

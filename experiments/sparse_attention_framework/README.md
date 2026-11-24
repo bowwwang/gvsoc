@@ -836,6 +836,17 @@ requesters whose owner role has finished (12-15, the ones that close the window)
 Hence +0.8 % on the window at 16 requesters (the last requester's tail) and +9 % for a single query (core 0 always free). The
 doubled core-0 merge time is the cost to watch on the 8x8 (46-64 folds per query).
 
+**Job order and the staircase (2026-11-24, user's question; kernel cfg `job_order`, 0 = mailbox slot order, 1 = rotated start;
+records `stage7_{trace,gantt,table}_4x4-3D_MulticastQuery_uniform_16req-markers-job-order-rotate.*`).** A requester sends its
+headers in owner order, but all sixteen requesters send at time zero and every header lands within 0.6 us; what orders the
+work is the owner's mailbox, indexed by requester id and scanned from slot 0 (then round-robin from the last slot served), so
+in a closed batch every owner serves requester 0 first and 15 last: queries complete at 13, 19, 22, ... 63 us (mean 40.5 us,
+spread 49 us). With each owner starting at its own slot (`job_order=1`) every requester is first at one owner and last at
+another: completions 51-63 us (mean 57.2, spread 12), window 63.0 -> 63.3 us (529.3 vs 532.2 GB/s, noise). So the order is a
+latency-distribution choice with no throughput effect: the gang order minimises the mean query latency of a batch, the rotated
+order equalises it at the cost of +41 % mean; the bias by cluster id only matters across rounds, where the round-robin scan
+pointer already serves later rounds in arrival order. Default stays 0.
+
 **I7, the pull protocol and row-wise reducers (2026-11-20, kernel cfg `partial_pull=1` and `reduce_tree=1`, 512 KiB TCDM
 variant `_tcdm512` for the landing slots and the reducer state, SDK `ssw_dataflow_b_sb.h`).** An owner no longer writes its
 partial into the requester: it posts a 64-byte header (m, l, the partial's address, an acknowledge address) into the
