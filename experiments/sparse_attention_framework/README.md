@@ -905,3 +905,45 @@ return wave of 46-64 partials converging on each requester through a congested m
 owner (the 8x8 series of step 6), does not exist on the 4x4 (15 partials of 2 KiB per query), so the 4x4 cannot show a
 benefit; whether to spend one 8x8 point on it is the user's call (64 landing slots of 2 KiB plus the reducer state must fit
 the 512 KiB TCDM: to check first). Not in the kept stack.
+
+## Step 8: the channel imbalance of dataflow B (2026-11-24)
+
+**Why and in which metric.** After step 7 the owner pipeline is clean on the 4x4 (channels at 85-87 % of their bandwidth while
+active, gaps 1.3 % of the active spans); what is left over the window (64-71 %) is the imbalance between channels: the busiest
+sets the window, the light ones finish early. The user's framing fixes the metric: the attention stage of a layer is a closed
+batch, because the dense stages (projections, MLP) run batched across the sequences and the batch moves through the layers
+together; the light channels' idle tails cannot be filled by a sequence's next query (it does not exist yet). Assumption of every
+step-8 result: one synchronised batch per layer, no micro-batch overlap (85-87 % while active is the most overlap could recover).
+Not modelled, stated once: the top-k selection and its index traffic, the projections, the MLP, the K/V append, the weights'
+placement. Levers measured on the trace before any run (note KB `DISCUSSION_2026-11-24_step8-channel-balance.md`): hashing the
+placement does nothing (sampling noise, 1.30 vs 1.29); finer striping cuts the uniform trace's 16-query skew from 1.29 to 1.12
+(64-token blocks) and 1.07 (16); the job split for the heaviest owners (I6) is bounded by the hot channel's headroom; the
+selection-side cap is a research direction; replication alone removes a hot channel's wall, at a capacity cost.
+
+**Lever 1, the striping granularity (harness cfg `stripe_block`, the trace's 512-token LSA block by default; stage `step8_4x4`,
+records `step8_balance/stage8_line_4x4-3D_MulticastQuery_convoy-uniform-synthetic_16req-striping-block.png`,
+`stage8_heatmap_..._{uniform,convoy,peak6}_16req-stripe512-vs-stripe16.png`).** The context is cut into consecutive blocks of
+`stripe_block` tokens, block b on channel b mod 16; a token's K and V rows stay together. The kept step-7 stack, 4x4, 16
+requesters, GB/s over the chip window (busiest channel / mean rows; chip-level bandwidth used), all passing the reference check:
+
+| trace | 512 tokens | 128 | 64 | 16 | 4 |
+|---|---|---|---|---|---|
+| convoy (real, queries share topics) | 313.7 (2.33; 34 %) | — | 488.3 (1.51; 53 %) | **634.6 (1.15; 69 %)** | — |
+| uniform (real iid) | 586.1 (1.22; 64 %) | 632.9 (1.15; 69 %) | 630.2 (1.14; 68 %) | **670.0 (1.04; 73 %)** | 643.5 (1.02; 70 %) |
+| synthetic base (hot share 0.25) | 664.4 (1.08; 72 %) | 575.7 (1.26) | 565.0 (1.28) | 633.9 (1.13; 69 %) | — |
+| synthetic query peak 6 | 455.8 (1.56; 50 %) | 457.4 (1.57) | 513.7 (1.40) | 615.6 (1.15; 67 %) | — |
+
+Reading. (1) On the real traces finer striping does what the trace predicted and more: uniform **+14 %** at 16-token blocks
+(every channel at 70-76 % over the window instead of 52-78 %), convoy **2.0x** (313.7 -> 634.6: the hot topic segments that put
+19.1k rows on cluster 10 and 1.7k on cluster 4 are spread to 5.3k-9.4k; chip-level use 34 -> 69 %). (2) The DRAM pays nothing
+down to 16-token blocks (activations per row 0.62 -> 0.53; the runs a channel serves fall from 35 to 12 tokens, still several
+pages); at 4-token blocks the activations per row more than double (1.31) and the rate drops 4 %: **the knee is between 16 and 4
+tokens**. At 1-token blocks the run fails in the model (the gather engine's index stream must be 64-bit aligned: single-token runs
+make odd-length index segments), which is beyond the useful range anyway. (3) The two synthetic shapes cannot be read as
+"finer striping against hotness": the generator assigns rows to owners through the 512-token striping, so re-striping scrambles
+its owner structure by construction: the base's 512 point is a lucky draw (skew 1.08 against the 1.2-1.3 expected for sixteen
+footprints), its 128/64 points re-roll to 1.26-1.28, and query peak 6 dissolves. Lesson: with sixteen queries the per-channel
+skew is a random variable with a spread of ~0.1; compare designs on the real traces or on several seeds. (4) What the 8x8 will
+add: at 512-token blocks a query touches ~46 of 64 owners, at 16 all 64 with ~64 tokens each (one descriptor batch), so more
+partials per query and more, smaller jobs per owner: the per-job costs trimmed in step 7 take part of the gain back there.
+Decision pending: 16-token striping as the new default of the framework.

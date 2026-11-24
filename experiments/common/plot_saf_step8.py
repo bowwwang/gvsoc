@@ -12,9 +12,9 @@ import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 ROOT = Path(__file__).resolve().parents[1] / 'sparse_attention_framework'
 RAWS = Path(__file__).resolve().parents[2] / 'soft_hier_sdk/implementation/build/sparse_sweep/saf'
-SHAPES = [('share0.25_owners16_peak2.4', 'base (hot share 0.25)', '#1269B0'), ('share0.25_owners16_peak6', 'query peak 6', '#F29545'),
-          ('lsa-iid', 'uniform (real iid trace)', '#168638')]
-BLOCKS = [512, 128, 64, 16]
+SHAPES = [('lsa-convoy', 'convoy (real trace, queries share topics)', '#A8322C'), ('lsa-iid', 'uniform (real iid trace)', '#168638'),
+          ('share0.25_owners16_peak2.4', 'synthetic base (hot share 0.25)', '#9fc5e8'), ('share0.25_owners16_peak6', 'synthetic query peak 6', '#F29545')]
+BLOCKS = [512, 128, 64, 16, 4, 1]
 
 
 def saf_of(point):
@@ -30,7 +30,7 @@ def main():
     rows = []
     for tag, label, col in SHAPES:
         for b in BLOCKS:
-            p = f'step7/{a.mesh}_B_{tag}_seed1_r16_take-first/t0' if b == 512 else f'step8/{a.mesh}_B_{tag}_seed1_r16_stripe{b}/t0'
+            p = f'step7/{a.mesh}_B_{tag}_seed1_r16_take-first/t0' if (b == 512 and tag != 'lsa-convoy') else f'step8/{a.mesh}_B_{tag}_seed1_r16_stripe{b}/t0'
             r = res.get(p)
             if not r or r.get('attn_pass') != 'True':
                 continue
@@ -57,7 +57,7 @@ def main():
             ax.annotate(f'{g:.0f}', (x, g), textcoords='offset points', xytext=(0, 5), ha='center', fontsize=6.5)
         ax2.plot([p[0] for p in pts], [p[2] for p in pts], '-o', color=col, ms=4)
     ax.set_ylabel('GB/s of rows read over the chip window', fontsize=7.5); ax.tick_params(labelsize=7); plt.setp(ax.get_xticklabels(), visible=False)
-    ax.legend(fontsize=7, frameon=False, loc='lower left'); ax.set_title(f'{a.mesh}, 3D memory-on-logic, dataflow B with the step-7 stack, 16 requesters: striping granularity', fontsize=8.5)
+    ax.legend(fontsize=7, frameon=False, loc='lower right'); ax.set_title(f'{a.mesh}, 3D memory-on-logic, dataflow B with the step-7 stack, 16 requesters: striping granularity', fontsize=8.5)
     ax2.set_ylabel('busiest channel /\nmean (rows)', fontsize=7); ax2.tick_params(labelsize=7); ax2.axhline(1.0, color='#e7e6e2', lw=1)
     ax2.set_xticks(list(xs.values())); ax2.set_xticklabels([f'{b} tokens' for b in BLOCKS]); ax2.set_xlabel('tokens kept together on one channel (striping block)', fontsize=7.5)
     for x in (ax, ax2):

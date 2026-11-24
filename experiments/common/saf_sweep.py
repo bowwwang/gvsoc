@@ -362,6 +362,13 @@ def stage_points(stage):
             for tag in ('share0.25_owners16_peak2.4', 'share0.25_owners16_peak6'):
                 pts.append((s9wb, point(f'step8/4x4_B_{tag}_seed1_r16_stripe{sb}/t0', 'mem3d', f'synthetic_1M_4x4_{tag}_seed1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=sb, **stack, **B4)))
             pts.append((s9wb, point(f'step8/4x4_B_lsa-iid_seed1_r16_stripe{sb}/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=sb, **stack, **B4)))
+        # second batch (2026-11-24 15:10): the synthetic shapes define hotness per 512-token block owner, so re-striping dissolves
+        # them by construction; the real convoy trace (queries sharing topics, load skew 2.3) is the test of finer striping
+        # against real hotness; and the uniform trace at 4- and 1-token blocks finds the locality knee
+        for sb in (512, 64, 16):
+            pts.append((s9wb, point(f'step8/4x4_B_lsa-convoy_seed1_r16_stripe{sb}/t0', 'mem3d', 'T1024k_rl64_s1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=sb, **stack, **B4)))
+        for sb in (4, 1):
+            pts.append((s9wb, point(f'step8/4x4_B_lsa-iid_seed1_r16_stripe{sb}/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=sb, **stack, **B4)))
     elif stage == 'step6_trace_4x4':
         # Marker run for the user's question of 2026-11-23 (why dataflow B's channels are idle for part of the window on the
         # uniform trace): B on the 4x4 real iid trace at 16 requesters, coarse markers, same settings as the headline point.
