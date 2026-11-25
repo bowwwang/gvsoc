@@ -947,3 +947,22 @@ skew is a random variable with a spread of ~0.1; compare designs on the real tra
 add: at 512-token blocks a query touches ~46 of 64 owners, at 16 all 64 with ~64 tokens each (one descriptor batch), so more
 partials per query and more, smaller jobs per owner: the per-job costs trimmed in step 7 take part of the gain back there.
 Decision pending: 16-token striping as the new default of the framework.
+
+**Sensitivity analysis with synthetic lists built in position space (2026-11-25, generator
+`sparse_attention_framework/synthetic_positions.py`, chart `step8_balance/stage8_line_4x4-8x8_synthetic_striping-sensitivity.png`,
+plotter `plot_saf_step8_sensitivity.py`).** The old generator defines its factors per owner through the 512-token striping, so it
+cannot test the striping. The new one describes a list the way the real ones look: a query's 4096 tokens sit in small areas of
+the context (neighbouring positions picked together; the real traces: ~80 areas per query, 40 positions wide in the median, 140
+at the 90th percentile, 88-94 % of an area's positions selected), and queries that share topics pick the same areas. Knobs:
+the area width (fixed, or the histogram of a real trace), the share of a query's areas taken from a pool of shared areas, the
+pool size (or one shared region of a given width). Validation offline against the real traces, 64 channels / 64 queries: the
+uniform trace's area profile with independent queries gives owners per query 47.8 (real 46.4) and skew 1.35 / 1.25 / 1.24 /
+1.07 / 1.06 at 512 / 128 / 64 / 16 / 4-token blocks (real 1.33 / 1.32 / 1.23 / 1.11 / 1.04); the convoy profile with half of
+every query from 16 shared areas gives 3.74 / 2.80 / 2.00 / 1.54 / 1.18 (real 4.02 / 2.97 / 2.28 / 1.65 / 1.12). The whole
+sensitivity surface is evaluated offline in minutes (three seeds, band = min..max). What it says: (1) with independent
+queries, every area width from 16 to 1024 positions is balanced by 16-token blocks on the 4x4 (skew 1.0-1.1) and by 16-token
+blocks on the 8x8 to within 1.1; (2) with shared topics the striping must be finer than the shared areas: on the 8x8, 16-token
+blocks leave 1.3-1.5 whatever the pool size and the share, 4-token blocks reach 1.1; the 4x4 is balanced at 16 tokens for every
+setting; (3) the pool size matters less than the share: fewer shared areas are worse at coarse blocks, but all pool sizes meet at
+the same curve once the block is below the area width. The model points of the striping sweep sit on these curves (rate tracks
+1/skew), so further design comparisons on the balance can be made offline first and simulated at the corners.
