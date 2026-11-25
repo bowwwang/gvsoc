@@ -1025,3 +1025,65 @@ instead of 9 us on core 0), or a tree of partial merges; take-first only keeps t
 does not shorten them. (3) The balance question of the 8x8 needs the loaded chip, 64 requesters (one query per cluster), where
 the channels are the wall (the step-6 series ran there): the same three blocks at 64 requesters are the next measurement, with
 the merge-side fix before it so that the two effects are not confounded.
+
+**The 8x8 at 32 and 64 requesters (2026-11-25 evening, stages `step8_8x8_r32`, `step8_8x8_r64`, traces `step8_trace_8x8`; chart
+`step8_balance/stage8_line_8x8-3D_MulticastQuery_uniform-convoy_16-32-64req-striping.png`; heatmaps
+`stage8_heatmap_8x8-3D_MulticastQuery_{uniform,convoy}_{32,64}req-stripe512-64-16.png`).** Same kernel and settings as the
+16-requester series, twelve more points, all passing the reference check. Columns as above; "jobs per owner" is the number of
+(query, owner) pairs one owner serves, averaged over the 64 owners (owners per query x requesters / 64).
+
+| 8x8, 32 requesters | block | GB/s | window | jobs per owner | rows skew | chip-level | busiest channel | owners done at | requesters' last merge at | core-0 merge per requester |
+|---|---|---|---|---|---|---|---|---|---|---|
+| uniform | 512 | **1173.2** | 57.2 us | 23 | 1.55 | 32 % | 50 % | 43-90 % of the window | 76-100 % | 6.7 us |
+| uniform | 64 | 1070.8 | 62.7 us | 32 | 1.37 | 29 % | 40 % | 43-83 % | 80-100 % | 8.1 us |
+| uniform | 16 | 1021.6 | 65.7 us | 32 | 1.28 | 28 % | 36 % | 59-85 % | 88-100 % | 9.1 us |
+| convoy | 512 | 856.4 | 78.4 us | 23 | 2.54 | 27 % | 67 % | 0-89 % | 52-100 % | 6.3 us |
+| convoy | 64 | 905.6 | 74.1 us | 32 | 2.26 | 25 % | 56 % | 9-90 % | 61-100 % | 8.1 us |
+| convoy | 16 | **981.1** | 68.4 us | 32 | 1.51 | 27 % | 40 % | 51-86 % | 79-100 % | 9.1 us |
+
+| 8x8, 64 requesters | block | GB/s | window | jobs per owner | rows skew | chip-level | busiest channel | owners done at | requesters' last merge at | core-0 merge per requester |
+|---|---|---|---|---|---|---|---|---|---|---|
+| uniform | 512 | **1414.5** | 94.9 us | 46 | 1.33 | 38 % | 51 % | 64-92 % of the window | 65-100 % | 6.7 us |
+| uniform | 64 | 1241.8 | 108.1 us | 64 | 1.23 | 34 % | 41 % | 70-94 % | 78-100 % | 8.1 us |
+| uniform | 16 | 1241.3 | 108.1 us | 64 | 1.11 | 34 % | 37 % | 79-94 % | 90-100 % | 9.2 us |
+| convoy | 512 | 656.9 | 204.3 us | 46 | 3.77 | 19 % | 72 % | 1-93 % | 12-100 % | 6.6 us |
+| convoy | 64 | 1021.7 | 131.4 us | 64 | 2.28 | 28 % | 63 % | 12-99 % | 47-100 % | 7.7 us |
+| convoy | 16 | **1138.5** | 117.9 us | 64 | 1.65 | 31 % | 51 % | 65-96 % | 78-100 % | 9.1 us |
+
+Traces with the kernel's stage markers at 16-token blocks (Perfetto JSON, a Gantt of the busiest cluster and the chip, and the
+per-cluster table of `perfetto_stages.py`): `step8_balance/stage8_{trace,gantt,table}_8x8-3D_MulticastQuery_{uniform,convoy}_{32,64}req-markers-stripe16.*`,
+next to the convoy 16-requester one (`..._convoy_16req-markers-stripe16.*`). Their rates (convoy 16 req 696.1, uniform 32 req
+1025.5, convoy 32 req 981.4, uniform 64 req 1220.2, convoy 64 req 1118.9 GB/s) are 1-2 % under the unmarked points, the cost of the markers.
+
+Reading. (1) The rate grows with the load (uniform at 512 tokens: 902 -> 1173 -> 1415 GB/s from 16 to 64 requesters) but the
+chip never passes 38 % of its channel bandwidth, even at one query per cluster, and the busiest channel of the uniform list sits
+at 37-51 %. At 64 requesters neither the channels nor the requesters' merges close the window: the owners finish at 64-94 % of it
+and the last merges take the final 6-10 %. (2) What paces the owners is the control core's work per job. In the uniform
+64-requester trace (cluster 26, job 30, 990 us after the start) a job holds 64-68 tokens (4096 tokens of a query over 64
+owners), served as two batches (64 rows and the remainder). From the job's start, core 0 spends 1.0 us until the last of the
+job's commands is enqueued: it waits for the context's previous partial to be issued and for the position list and the query
+vector to land, zeroes the running maxima, sums and output, enqueues the query transpose, and then, per batch, issues the K
+gather and the V gather, enqueues the front matrix command, the V transpose and the back matrix command, and publishes the
+batch to the softmax cores (about 14 commands, each a handful of register writes over the narrow interconnect). It then spends
+0.1 us issuing the partial, 0.02 us on the arrival ticket and, in its requester role, 0.15 us per fold (64 folds per window):
+about 1.3 us of marked core-0 work per job, against 0.6 us of channel time for the job's rows (32 KiB at 57.6 GB/s; the K and V
+gather slices measure 0.34 and 0.27 us) and 0.35 us of RedMule time. The owners therefore serve their jobs one after the other
+(1.1-1.3 jobs open at once, averaged over the owners, in all three traces) at a median job span of 1.65 us (uniform) and 1.49 us
+(convoy): 64 jobs x 1.7 us is the 108 us window. The scoreboard waits are negligible (0.06 us per job): core 0 is not waiting
+for the engines, the engines are waiting for core 0. On the 4x4 the same per-job work hides under the job's channel time, since a
+job there holds 256 tokens (2.3 us of rows); the 8x8 jobs are four times smaller. (3) The block size therefore trades channel
+balance against the number of jobs. The uniform list is even enough at 512 tokens (skew 1.33, busiest channel 51 %) and is fastest
+with 46 jobs per owner (1415 GB/s); with 64 jobs per owner it loses 12 % whether the blocks hold 64 or 16 tokens (1242 and 1241:
+same job count, same rate, although 16-token blocks even the channels further, 41 -> 37 %). The convoy list at 512 tokens is
+crippled by its imbalance (skew 3.77, busiest channel 72 %, a 204 us window in which the owners finish anywhere between 1 and 93 %)
+and gains 1.73x from 16-token blocks (1139 GB/s), 1.15x at 32 requesters (856 -> 981). (4) Against the step-6 B baseline at 64
+requesters (one header per burst, 512-token blocks, none of the step-7 changes): uniform 1230 -> 1415 GB/s (+15 %, the five
+changes), convoy 593 -> 1139 GB/s (1.92x: 657 from the five changes, 1139 with 16-token blocks). (5) For the 16-token default:
+right for the convoy list at every load, 12-15 % dear for the uniform list on the 8x8 (nothing on the 4x4). The cost is the
+per-job fixed work of core 0, not the striping itself, so the next lever is that work: (a) one batch per job instead of two
+(a 64-68-row job is issued as 64 + 4 rows, and the 4-row batch costs as many commands as the 64-row one), (b) the requester
+sends the query already transposed (one transpose per query instead of one per (query, owner) job: 64 enqueues and 64 x 0.14 us
+of transpose-engine time per query), (c) a job description prepared by the requester and placed into the owner's queues by its
+DMA engine instead of core 0 (the doorbell idea of step 7), (d) the job set-up on an idle softmax core. The merge-side fix
+(parallel folds) stays needed for the under-loaded regime (16 requesters), where the requesters' tail is the wall; at 64
+requesters it would shorten the last 6-10 % of the window only.

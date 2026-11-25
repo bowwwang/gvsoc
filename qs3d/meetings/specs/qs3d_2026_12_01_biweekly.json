@@ -476,6 +476,35 @@
    "left_width": 4.8
   },
   {
+   "title": "Result: the 8x8 at 32 and 64 requesters — the owner's control core paces the loaded chip",
+   "left": [
+    {
+     "heading": "Twelve more points, same kernel; traces at 16-token blocks for both lists at 32 and 64 requesters"
+    },
+    {
+     "bullets": [
+      "64 requesters, uniform: 512 tokens **1415 GB/s** (46 jobs per owner), 64 and 16 tokens 1242 / 1241 (64 jobs, same rate); convoy: 657 (skew 3.77, window 204 us) → 1022 → **1139** at 16 tokens (1.73x)",
+      "the chip never passes **38 %** of its channel bandwidth; busiest channel 37-51 % on uniform. Owners done at 64-94 % of the window, the last merges take the final 6-10 %: neither the channels nor the merges close it",
+      "the trace (uniform, 64 req, cluster 26): a job of 64-68 tokens costs core 0 **1.0 us** to set up (~14 commands for two batches) + 0.1 us return + 0.15 us per fold ≈ 1.3 us, against 0.6 us of channel time and 0.35 us of RedMule; jobs run one after the other (1.1-1.3 open at once), 64 x 1.7 us = the window"
+     ]
+    },
+    {
+     "heading": "Reading"
+    },
+    {
+     "bullets": [
+      "Block size trades balance against the number of jobs; against the step-6 baseline at 64 requesters: uniform 1230 → 1415 (+15 %), convoy 593 → 1139 (1.92x)",
+      "Next lever is core 0's fixed work per job: one batch per job (64 + 4 rows today), Q sent already transposed, a job description placed by the DMA engine (doorbell), or the set-up on an idle softmax core"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_line_8x8-3D_MulticastQuery_uniform-convoy_16-32-64req-striping.png",
+    "caption": "Rate over the chip window and the busiest channel's share of its bandwidth vs the striping block, 16 / 32 / 64 requesters"
+   },
+   "left_width": 4.8
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
@@ -504,7 +533,7 @@
    "title": "Next step",
    "bullets": [
     "**Striping granularity as the default** (16-token blocks), then lever 2: the job split for the heaviest owners (I6) on the 4x4",
-    "The **single 8x8 run** of the kept stack (I1 + I8 + I2 + I2b + I2c) at 64 requesters, with 512- and 16-token striping: where the smaller jobs take the gain back; measure core 0's requester role there (merge core if needed)",
+    "**The 8x8 series is done** (16 / 32 / 64 requesters x 512 / 64 / 16-token blocks): the loaded chip is paced by core 0's fixed work per job (1.0 us set-up for a 64-token job). Decide the next lever: one batch per job, Q sent transposed, job description by DMA (doorbell), or set-up on a softmax core; parallel folds for the under-loaded regime",
     "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order)",
     "Then step 6 phases 2 and 3 on the corrected baseline"
    ]
@@ -548,6 +577,11 @@
    "title": "Backup: 16-token striping, NoC link load and per-channel use, A vs B (uniform, 16 requesters)",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_linkmap_4x4-3D_both_uniform_16req-stripe16.png",
    "caption": "Data flits per directed mesh link over the chip window, 0..64 GB/s scale; the channel heatmap is stage8_heatmap_..._stripe16.png"
+  },
+  {
+   "title": "Backup: convoy list, 8x8, 64 requesters, per-channel used/available at 512 / 64 / 16-token blocks",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_convoy_64req-stripe512-64-16.png",
+   "caption": "Busiest channel 72 → 63 → 51 % of its bandwidth, window 204 → 131 → 118 us; the uniform counterpart is filed next to it"
   }
  ]
 }
