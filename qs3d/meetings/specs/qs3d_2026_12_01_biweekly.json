@@ -447,6 +447,35 @@
    "left_width": 4.6
   },
   {
+   "title": "Result: the 8x8 at 16 requesters — striping evens the channels, the requester's merge sets the window",
+   "left": [
+    {
+     "heading": "Six points, dataflow B with the five changes (512 KiB local memory at 64 owners)"
+    },
+    {
+     "bullets": [
+      "uniform: 512 tokens **902 GB/s** (skew 1.85), 64: 810 (1.32), 16: 768 (1.21); convoy: 741 (2.43), 786 (2.82), 731 (1.93)",
+      "chip-level use only **20-28 %**; owners done at a third to three quarters of the window; the requesters' merges run to the end: **6.2-9.0 us of core 0 per requester** for 46-64 partials",
+      "the heatmaps show the balance as predicted (convoy's busiest channel 68 → 38 %), but finer striping raises the partials per query (46 → 64) and the rate falls: here the coarse cut wins, the opposite of the 4x4"
+     ]
+    },
+    {
+     "heading": "Lesson and next"
+    },
+    {
+     "bullets": [
+      "The best striping depends on the wall: channels (4x4, loaded 8x8) → fine; the requester's merge (under-loaded 8x8) → coarse. Decouple them: fold the partials in parallel on the eight idle softmax cores (~1.2 us instead of 9), then measure the loaded 8x8 (64 requesters)",
+      "Defect found and fixed on the way: early take could take a lone pending header twice (the 8x8 'hang'); taken headers are now marked"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_convoy_16req-stripe512-64-16.png",
+    "caption": "Convoy list, 8x8, 16 requesters: per-channel used/available at 512 / 64 / 16-token blocks; the uniform counterpart is filed next to it"
+   },
+   "left_width": 4.8
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {

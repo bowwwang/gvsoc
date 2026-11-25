@@ -994,19 +994,25 @@ more to give once the channels are even).
 
 **The 8x8 at 16 requesters (2026-11-25, stage `step8_8x8`, 512 KiB local memory: at 64 owners the kernel with the five step-7
 changes needs 396 KiB, 12 KiB over the 384 KiB variant; records `step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_{convoy,uniform}_16req-stripe*.png`).**
-Dataflow B with the five changes, the real iid and convoy lists, 512 / 64 / 16-token striping; the iid point at 512 tokens
-stalled after its window (every cluster past the window, no report line, cores spinning: a kernel-level wait, under
-diagnosis with a marker run) and was killed; the other five pass the reference check:
+Dataflow B with the five changes, the real iid and convoy lists, 512 / 64 / 16-token striping, all six passing the reference
+check. The iid point at 512 tokens first stalled after its window: a defect of the early take (a lone pending header taken
+twice when several contexts were free, the owner then dropping one real job; impossible on the 4x4 where all headers land before
+the first scan, common on the 8x8 where a requester's 64 headers trickle in over 2.6 us; fixed by marking taken headers, SDK
+8b4dbaa, KB step-7 note) and passed on the rerun:
 
 | 8x8, 16 requesters | block | GB/s | window | rows skew | chip-level | busiest channel | owners done at | requesters' last merge at | core-0 merge per requester |
 |---|---|---|---|---|---|---|---|---|---|
+| uniform | 512 | **902.2** | 37.2 us | 1.85 | 24 % | 45 % | 36-75 % of the window | 79-100 % | 6.7 us |
 | uniform | 64 | 810.3 | 41.4 us | 1.32 | 22 % | 29 % | 32-71 % of the window | 78-100 % | 7.9 us |
 | uniform | 16 | 768.3 | 43.7 us | 1.21 | 21 % | 25 % | 44-68 % | 92-100 % | 9.0 us |
 | convoy | 512 | 740.7 | 45.3 us | 2.43 | 28 % | 68 % | 0-81 % | 62-100 % | 6.2 us |
 | convoy | 64 | 785.5 | 42.7 us | 2.82 | 24 % | 66 % | 0-75 % | 60-100 % | 7.9 us |
 | convoy | 16 | 731.1 | 45.9 us | 1.93 | 20 % | 38 % | 38-69 % | 83-100 % | 9.0 us |
 
-Reading. (1) With 16 queries on 64 channels the 8x8 is far from saturated: the chip uses 20-28 % of its channel bandwidth,
+Reading. (0) On this under-loaded 8x8 the coarse striping wins: the uniform list is fastest at 512 tokens (902 GB/s against
+810 and 768), because a query then touches 46 owners instead of 64 and the requester merges 46 partials instead of 64 (6.7 us
+against 9.0); the opposite of the 4x4, where the channels were the wall and the finer cut paid +14 %. The best striping depends
+on which side is the wall. (1) With 16 queries on 64 channels the 8x8 is far from saturated: the chip uses 20-28 % of its channel bandwidth,
 the owners finish between a third and three quarters of the window, and the window is closed by the requesters: their
 core 0 spends 6.2-9.0 us merging their own query's partials (46 partials per query at 512-token blocks, 64 at 16), and the
 last merges run to the end. The channel balance, which the heatmaps show improving as predicted (convoy's busiest channel
