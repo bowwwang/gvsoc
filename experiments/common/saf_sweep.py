@@ -385,6 +385,24 @@ def stage_points(stage):
         B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
         pts.append((s9wb, point('step8/4x4_A_lsa-iid_seed1_r16_stripe16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16)))
         pts.append((s9wb, point('step8/4x4_B_lsa-iid_seed1_r16_stripe16_before-step7/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, **B4)))
+    elif stage == 'step8_8x8':
+        # Step 8 on the 8x8 (user, 2026-11-25): 16 requesters, the real iid and convoy lists, dataflow B with the five step-7
+        # changes, at 512 / 64 / 16-token striping: the channel balance and the first run of the step-7 changes at 64 owners.
+        # 512 KiB local memory: at 64 owners the kernel with the five changes needs 396 KiB (64 result slots of 2 KiB, four job
+        # contexts, the arrival ring, the merge state), 12 KiB over the 384 KiB variant (user's rule: up to 512 KiB with a justification)
+        m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1_q64'), ('lsa-convoy', 'T1024k_rl64_s1_q64')):
+            for sb in (512, 64, 16):
+                pts.append((m8wb, point(f'step8/8x8_B_{tag}_seed1_r16_stripe{sb}/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, stripe_block=sb, **five, **B8)))
+    elif stage == 'step8_trace_8x8':
+        # The 8x8 iid point at 512-token striping stalled after its window (2026-11-25 15:40: all 64 clusters past the window, no
+        # report line, cores spinning): the same shape with the coarse markers to see where each cluster waits.
+        m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        pts.append((m8wb, point('step8/8x8_B_lsa-iid_seed1_r16_markers_stripe512/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, stripe_block=512, trace_stages=1, **five, **B8)))
     elif stage == 'step6_trace_4x4':
         # Marker run for the user's question of 2026-11-23 (why dataflow B's channels are idle for part of the window on the
         # uniform trace): B on the 4x4 real iid trace at 16 requesters, coarse markers, same settings as the headline point.
@@ -620,7 +638,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_trace_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')

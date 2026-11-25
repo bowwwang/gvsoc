@@ -991,3 +991,31 @@ return traffic over the mesh (busiest link 27.5 GB/s, 2.49 B over the mesh per u
 so B's advantage grows slightly. The step-7 stack is worth +16 % on top of plain B at this placement (579.7 -> 670.0), the
 same as at 512 (536.7 -> 586.1 was +9 % before the pipeline fixes landed on the balanced placement; here the pipeline has
 more to give once the channels are even).
+
+**The 8x8 at 16 requesters (2026-11-25, stage `step8_8x8`, 512 KiB local memory: at 64 owners the kernel with the five step-7
+changes needs 396 KiB, 12 KiB over the 384 KiB variant; records `step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_{convoy,uniform}_16req-stripe*.png`).**
+Dataflow B with the five changes, the real iid and convoy lists, 512 / 64 / 16-token striping; the iid point at 512 tokens
+stalled after its window (every cluster past the window, no report line, cores spinning: a kernel-level wait, under
+diagnosis with a marker run) and was killed; the other five pass the reference check:
+
+| 8x8, 16 requesters | block | GB/s | window | rows skew | chip-level | busiest channel | owners done at | requesters' last merge at | core-0 merge per requester |
+|---|---|---|---|---|---|---|---|---|---|
+| uniform | 64 | 810.3 | 41.4 us | 1.32 | 22 % | 29 % | 32-71 % of the window | 78-100 % | 7.9 us |
+| uniform | 16 | 768.3 | 43.7 us | 1.21 | 21 % | 25 % | 44-68 % | 92-100 % | 9.0 us |
+| convoy | 512 | 740.7 | 45.3 us | 2.43 | 28 % | 68 % | 0-81 % | 62-100 % | 6.2 us |
+| convoy | 64 | 785.5 | 42.7 us | 2.82 | 24 % | 66 % | 0-75 % | 60-100 % | 7.9 us |
+| convoy | 16 | 731.1 | 45.9 us | 1.93 | 20 % | 38 % | 38-69 % | 83-100 % | 9.0 us |
+
+Reading. (1) With 16 queries on 64 channels the 8x8 is far from saturated: the chip uses 20-28 % of its channel bandwidth,
+the owners finish between a third and three quarters of the window, and the window is closed by the requesters: their
+core 0 spends 6.2-9.0 us merging their own query's partials (46 partials per query at 512-token blocks, 64 at 16), and the
+last merges run to the end. The channel balance, which the heatmaps show improving as predicted (convoy's busiest channel
+68 -> 38 % of its bandwidth, rows skew 2.43 -> 1.93; the uniform list 1.32 -> 1.21), therefore does not reach the rate here;
+what reaches it is the number of partials per query, which finer striping raises (46 -> 64 owners per query) and which costs
+the requester 0.15 us of core-0 time each: the rate falls 5 % from 64- to 16-token blocks on both lists. (2) This is the
+regime the step-7 trace predicted for the 8x8: the requester role on core 0 is the wall once a query has 64 partials. The
+remedy is on the merge side: fold the partials on the eight idle softmax cores in parallel (64 folds over 8 cores, ~1.2 us
+instead of 9 us on core 0), or a tree of partial merges; take-first only keeps the folds from blocking the owner role, it
+does not shorten them. (3) The balance question of the 8x8 needs the loaded chip, 64 requesters (one query per cluster), where
+the channels are the wall (the step-6 series ran there): the same three blocks at 64 requesters are the next measurement, with
+the merge-side fix before it so that the two effects are not confounded.
