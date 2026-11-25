@@ -973,3 +973,21 @@ on these curves (rate tracks 1/skew), so balance designs can be compared offline
 defined from step 8 on and keeps 512 for the stages before it, so their records reproduce; the block sizes of the serving
 systems were checked first (vLLM 16, TensorRT-LLM 32, SGLang 1, FlashMLA and NSA 64, Quest 16; KB step-8 note §5). The 8x8
 run of the kept stack will measure 512, 16 and 4.
+
+**Re-benchmark at the 16-token default (2026-11-25; stage `step8_rebench_4x4`; records
+`step8_balance/stage8_{linkmap,heatmap,bar}_4x4-3D_both_uniform_16req-stripe16.png`).** 4x4, 16 requesters, uniform (real iid)
+list, all passing the reference check; both dataflows on the `_wb` variant (A has no writes across the mesh):
+
+| | 512-token striping | 16-token striping | gain |
+|---|---|---|---|
+| A, requester gathers | 369.9 GB/s, 90.7 us | 414.5 GB/s, 81.0 us | +12 % |
+| B, owner computes, before step 7 | 536.7, 62.5 us | 579.7, 57.9 us | +8 % |
+| B + kept stack (I1, I8, I2, I2b, I2c) | 586.1, 57.3 us | **670.0, 50.1 us** | +14 % |
+| B / A (plain B; with the stack) | 1.45x; 1.58x | 1.40x; **1.62x** | |
+
+Reading: the finer striping evens the rows per channel for both dataflows (busiest / mean 1.04 everywhere; chip-level use A
+45 %, plain B 63 %, stack 73 %). A gains too, because its owners' channels are evened out, but its wall is unchanged: the
+return traffic over the mesh (busiest link 27.5 GB/s, 2.49 B over the mesh per useful byte) and the requester's gather chain,
+so B's advantage grows slightly. The step-7 stack is worth +16 % on top of plain B at this placement (579.7 -> 670.0), the
+same as at 512 (536.7 -> 586.1 was +9 % before the pipeline fixes landed on the balanced placement; here the pipeline has
+more to give once the channels are even).

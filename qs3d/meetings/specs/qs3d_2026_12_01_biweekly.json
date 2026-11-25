@@ -409,6 +409,44 @@
    "left_width": 4.3
   },
   {
+   "title": "Result: re-benchmark at the 16-token default (4x4, uniform selection, 16 requesters)",
+   "left": [
+    {
+     "heading": "Decision"
+    },
+    {
+     "bullets": [
+      "16-token striping is the framework's default from 2026-11-25 (vLLM's block, Quest's page; finer than NSA/DSA's 64-token selection blocks); the earlier stages keep 512 so their records reproduce"
+     ]
+    },
+    {
+     "heading": "Same point, both placements"
+    },
+    {
+     "bullets": [
+      "A, requester gathers: 370 → **415 GB/s** (+12 %)",
+      "B, owner computes, before step 7: 537 → **580** (+8 %)",
+      "B + kept stack: 586 → **670 GB/s** (+14 %); window 50.1 us; chip-level use 73 %",
+      "B / A: 1.45x → 1.40x (plain B), 1.58x → **1.62x** (stack)"
+     ]
+    },
+    {
+     "heading": "Reading"
+    },
+    {
+     "bullets": [
+      "Rows per channel even for both (busiest / mean 1.04); A gains from the even channels but keeps its wall: the return traffic over the mesh (busiest link 27.5 GB/s, 2.49 B per useful byte) and the gather chain",
+      "The step-7 stack is worth +16 % on the balanced placement: once the channels are even, the pipeline has more to give"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_bar_4x4-3D_both_uniform_16req-stripe16.png",
+    "caption": "Rows read over the chip window at 16-token striping; link map and channel heatmap in the backup"
+   },
+   "left_width": 4.6
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
@@ -476,6 +514,11 @@
    "title": "Backup: convoy trace, per-channel used/available, 512- vs 16-token striping",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_4x4-3D_MulticastQuery_convoy_16req-stripe512-vs-stripe16.png",
    "caption": "19.1k rows on cluster 10 and 1.7k on cluster 4 at 512 tokens; 5.3k-9.4k at 16 tokens; window 107 → 53 us"
+  },
+  {
+   "title": "Backup: 16-token striping, NoC link load and per-channel use, A vs B (uniform, 16 requesters)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_linkmap_4x4-3D_both_uniform_16req-stripe16.png",
+   "caption": "Data flits per directed mesh link over the chip window, 0..64 GB/s scale; the channel heatmap is stage8_heatmap_..._stripe16.png"
   }
  ]
 }
