@@ -948,21 +948,23 @@ add: at 512-token blocks a query touches ~46 of 64 owners, at 16 all 64 with ~64
 partials per query and more, smaller jobs per owner: the per-job costs trimmed in step 7 take part of the gain back there.
 Decision pending: 16-token striping as the new default of the framework.
 
-**Sensitivity analysis with synthetic lists built in position space (2026-11-25, generator
+**Sensitivity analysis with one-parameter synthetic batches (2026-11-25, agreed with the user; generator
 `sparse_attention_framework/synthetic_positions.py`, chart `step8_balance/stage8_line_4x4-8x8_synthetic_striping-sensitivity.png`,
 plotter `plot_saf_step8_sensitivity.py`).** The old generator defines its factors per owner through the 512-token striping, so it
-cannot test the striping. The new one describes a list the way the real ones look: a query's 4096 tokens sit in small areas of
-the context (neighbouring positions picked together; the real traces: ~80 areas per query, 40 positions wide in the median, 140
-at the 90th percentile, 88-94 % of an area's positions selected), and queries that share topics pick the same areas. Knobs:
-the area width (fixed, or the histogram of a real trace), the share of a query's areas taken from a pool of shared areas, the
-pool size (or one shared region of a given width). Validation offline against the real traces, 64 channels / 64 queries: the
-uniform trace's area profile with independent queries gives owners per query 47.8 (real 46.4) and skew 1.35 / 1.25 / 1.24 /
-1.07 / 1.06 at 512 / 128 / 64 / 16 / 4-token blocks (real 1.33 / 1.32 / 1.23 / 1.11 / 1.04); the convoy profile with half of
-every query from 16 shared areas gives 3.74 / 2.80 / 2.00 / 1.54 / 1.18 (real 4.02 / 2.97 / 2.28 / 1.65 / 1.12). The whole
-sensitivity surface is evaluated offline in minutes (three seeds, band = min..max). What it says: (1) with independent
-queries, every area width from 16 to 1024 positions is balanced by 16-token blocks on the 4x4 (skew 1.0-1.1) and by 16-token
-blocks on the 8x8 to within 1.1; (2) with shared topics the striping must be finer than the shared areas: on the 8x8, 16-token
-blocks leave 1.3-1.5 whatever the pool size and the share, 4-token blocks reach 1.1; the 4x4 is balanced at 16 tokens for every
-setting; (3) the pool size matters less than the share: fewer shared areas are worse at coarse blocks, but all pool sizes meet at
-the same curve once the block is below the area width. The model points of the striping sweep sit on these curves (rate tracks
-1/skew), so further design comparisons on the balance can be made offline first and simulated at the corners.
+cannot test the striping. The new one takes the system view: the object is the batch of queries served together. Two facts from
+the real traces shape it. (1) A query's 4096 tokens sit in ~80 groups of neighbouring positions (one topic each; 40 positions wide
+in the median, 140 at the 90th percentile, 88-94 % of a group selected); this is a property of the selection algorithm and the
+data, so it is not a knob: group widths come from the real trace's histogram. (2) Queries share whole groups, not single entries,
+and how much they share is what distinguishes serving scenarios: the uniform trace's batch of 16 selects 94 % distinct entries
+(max multiplicity 2), the convoy trace's 7 % (most entries picked by 9-16 queries). The one parameter is the popularity exponent
+s of the groups: a pool of candidate groups (random places, real widths; 15k for a batch of 16, 30k for 64), popularities by a
+Zipf law with exponent s, every query drawing groups with probability proportional to popularity until it holds 4096 tokens.
+Every batch reports s's measurable face: the distinct fraction, the multiplicity histogram, the per-channel skew per block.
+Calibration (16 queries, 16 channels): s = 0 reproduces the uniform trace (distinct 0.95 vs 0.94; skew 1.28 / 1.19 / 1.11 /
+1.06 / 1.02 at 512 / 128 / 64 / 16 / 4-token blocks vs 1.29 / 1.13 / 1.12 / 1.07 / 1.03); the convoy trace's 512-block skew
+(2.33) is met at s ≈ 1.2, its distinct fraction (0.07) is beyond the Zipf family (0.17 at s = 3: its queries are nearly
+identical), so the sweep s = 0 .. 2.2 spans from independent queries to a sharing stronger than the convoy's at every block.
+What the surface says: with independent queries (s = 0) 16-token blocks even out both meshes (4x4 ~1.05, 8x8 ~1.1); with
+sharing, the 4x4 is even at 16 tokens for every s (the skew at 512 rises to 3.0 at s = 2.2, at 16 tokens it stays 1.1-1.15), the
+8x8 is not: 16-token blocks leave 1.3-1.6 for s >= 1.1 and 4-token blocks bring every s to 1.1. The simulated striping points sit
+on these curves (rate tracks 1/skew), so balance designs can be compared offline on the surface first and simulated at the corners.

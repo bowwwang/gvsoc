@@ -372,23 +372,23 @@
    "left_width": 4.6
   },
   {
-   "title": "Result: step 8, striping sensitivity on synthetic lists built in position space",
+   "title": "Result: step 8, striping sensitivity on one-parameter synthetic batches",
    "left": [
     {
-     "heading": "How the real lists look"
+     "heading": "The system view (user, 2026-11-25)"
     },
     {
      "bullets": [
-      "A query's 4096 tokens sit in ~80 small areas of the context (neighbouring positions picked together; 40 positions wide in the median, 140 at the 90th percentile); queries that share topics pick the same areas"
+      "The object is the batch of queries served together. A query's 4096 tokens sit in ~80 groups of neighbouring positions (one topic each; real widths, not a knob); queries share whole groups"
      ]
     },
     {
-     "heading": "The generator (`synthetic_positions.py`)"
+     "heading": "One parameter: the popularity exponent s of the groups"
     },
     {
      "bullets": [
-      "Knobs: area width; share of a query's areas taken from a pool of shared areas; pool size. Nothing defined per channel",
-      "Reproduces the real traces offline: uniform 1.35 → 1.07 (real 1.33 → 1.11), convoy 3.74 → 1.18 (real 4.02 → 1.12) over 512 → 4-token blocks on 64 channels"
+      "A pool of candidate groups; Zipf popularities with exponent s; every query draws groups by popularity until 4096 tokens",
+      "Its measurable face: the distinct fraction of the batch. s = 0 reproduces the uniform trace (0.95 vs 0.94 distinct, skew 1.28 → 1.02 vs 1.29 → 1.03); the convoy's 512-block skew (2.33) is met at s ≈ 1.2; its 7 % distinct is beyond any Zipf (its queries are nearly identical)"
      ]
     },
     {
@@ -396,15 +396,15 @@
     },
     {
      "bullets": [
-      "Independent queries: **16-token blocks balance every area width** (4x4 ≈ 1.0, 8x8 ≤ 1.1)",
-      "Shared topics: the block must be **finer than the shared areas**; on the 8x8, 16 tokens leave 1.3-1.5, 4 tokens reach 1.1; the 4x4 is even at 16 for every setting",
-      "Evaluated offline in minutes; the simulated points follow the curves → compare balance designs offline first, simulate the corners"
+      "4x4: **16-token blocks even out every s** (skew 1.1-1.15 even where 512 tokens give 3.0)",
+      "8x8: 16-token blocks leave **1.3-1.6 for s ≥ 1.1**; 4-token blocks bring every s to 1.1 → the 8x8 run must try both",
+      "Offline in minutes; the simulated points follow the curves → compare balance designs offline, simulate the corners"
      ]
     }
    ],
    "right": {
     "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_line_4x4-8x8_synthetic_striping-sensitivity.png",
-    "caption": "Load skew (busiest channel / mean) vs striping block; top 4x4 (16 queries), bottom 8x8 (64 queries); black marks: the real traces"
+    "caption": "Left: load skew (busiest channel / mean) vs striping block per s, black marks = real traces; right: the distinct fraction vs s, dashed = the real traces"
    },
    "left_width": 4.3
   },
