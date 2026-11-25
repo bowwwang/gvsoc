@@ -402,6 +402,7 @@ def stage_points(stage):
         m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512}
         B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
         five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        pts.append((m8wb, point('step8/8x8_B_lsa-convoy_seed1_r16_markers_stripe16/t0', 'mem3d', 'T1024k_rl64_s1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, stripe_block=16, trace_stages=1, **five, **B8)))   # the trace the user asked for (2026-11-25)
         pts.append((m8wb, point('step8/8x8_B_lsa-iid_seed1_r16_markers_stripe512/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=16, requesters=16, attn='v3', ctx_mult=64, stripe_block=512, trace_stages=1, **five, **B8)))
     elif stage == 'step6_trace_4x4':
         # Marker run for the user's question of 2026-11-23 (why dataflow B's channels are idle for part of the window on the
