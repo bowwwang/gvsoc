@@ -968,3 +968,8 @@ What the surface says: with independent queries (s = 0) 16-token blocks even out
 sharing, the 4x4 is even at 16 tokens for every s (the skew at 512 rises to 3.0 at s = 2.2, at 16 tokens it stays 1.1-1.15), the
 8x8 is not: 16-token blocks leave 1.3-1.6 for s >= 1.1 and 4-token blocks bring every s to 1.1. The simulated striping points sit
 on these curves (rate tracks 1/skew), so balance designs can be compared offline on the surface first and simulated at the corners.
+
+**Default striping block = 16 tokens (user's decision, 2026-11-25).** `saf_sweep.py` sets `stripe_block` to 16 for every stage
+defined from step 8 on and keeps 512 for the stages before it, so their records reproduce; the block sizes of the serving
+systems were checked first (vLLM 16, TensorRT-LLM 32, SGLang 1, FlashMLA and NSA 64, Quest 16; KB step-8 note §5). The 8x8
+run of the kept stack will measure 512, 16 and 4.

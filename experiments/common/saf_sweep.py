@@ -29,6 +29,10 @@ DEST = X.EXP / 'sparse_attention_framework'
 TRACES = X.IMPL / 'build/traces/lsa'
 
 
+STRIPE_DEFAULT = 16        # tokens kept together on one channel (the user's decision of 2026-11-25: 16 is the default; stages
+                           # defined before step 8 reproduce their records at the trace's 512-token block, see stage_points)
+
+
 def point(name, memory, trace, placement='striped', rows='k', order='position', steps=32, requesters=16,
           interface='list_at_requester', query_at='requester', trial=0, window='none', compute='none', heads=8,
           ndesc=None, ctx_mult=16, **kw):
@@ -37,6 +41,7 @@ def point(name, memory, trace, placement='striped', rows='k', order='position', 
     # compute (step 4): 'none' = gather only; 'scores' = Q.K^T + log-sum-exp on K rows; 'full' = attention on
     # K+V rows (rows='kv'); heads = query heads per KV head; ndesc = ring slots (default 3 with compute, else 2).
     kw.update(window=window, compute=compute, heads=heads)
+    kw.setdefault('stripe_block', STRIPE_DEFAULT)
     if ndesc is not None:
         kw['ndesc'] = ndesc
     tm = json.loads((TRACES / trace / 'manifest.json').read_text())
@@ -53,6 +58,8 @@ def point(name, memory, trace, placement='striped', rows='k', order='position', 
 
 
 def stage_points(stage):
+    global STRIPE_DEFAULT
+    STRIPE_DEFAULT = 512 if stage.startswith(('step2', 'step3', 'step4', 'step5', 'step6', 'step7')) else 16   # records before step 8 were measured at 512
     pts = []
     if stage == 'step2':
         for memory in ('mem3d', 'hbm'):
