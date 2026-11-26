@@ -1135,3 +1135,40 @@ role; or two owner cores issuing alternate jobs, which needs the engine queues' 
 address, result slot); a unit that expands it into the per-batch gathers, matrix commands, transposes and table entries, with the
 scoreboard conditions it already uses, leaves core 0 the return and the fold (~0.3 us per job) and makes the engines, at 0.5-0.7 us
 per job each, the next wall: up to ~2x on this point (window ~108 -> ~55 us, the chip at ~70 % of its channel bandwidth).
+
+**The software changes to core 0's per-job work (user's go-ahead 2026-11-26; plan KB step-8 note §10; 4x4 stages
+`step8_core0_4x4`, `step8_core0_4x4_batch`, `step8_core0_4x4_merge`; the 8x8 comparison `step8_core0_8x8`).** Each change is a
+kernel cfg flag, off by default; the 4x4 points are 16 requesters, 16-token blocks, uniform and convoy, against the five step-7
+changes, all passing the reference check.
+
+Set 1, three changes local to core 0: `back_from_zero` (a job's first back GEMM writes the output instead of accumulating into
+zeros, using the from-zero flag the front GEMM already uses; the open no longer zeroes the 2 KiB output and the softmax cores skip
+the rescale on a job's first batch), `qt_from_requester` (the requester transposes its query once on the transpose engine, 0.14 us,
+and the header points to Q^T; the owner pulls Q^T straight into its context and skips the transpose enqueue and its condition),
+`cheap_take` (the take no longer reads the DMA and transpose counters: a context is free once its previous job's partial has
+been issued, which the return flush records in TCDM; the landing slot is a running index instead of a modulo per batch).
+Set 2, `batch 192` (96-row batches, so a 64-token job is one batch; the landing slots and the S^T, P^T, V^T buffers grow by 81 KiB
+on the 4x4 with its four slots, hence the 512 KiB variant for the 4x4 from here, with set 1 rerun on it as the reference).
+Set 3, `merge_core`: Spatz core 8 leaves the softmax (seven cores remain, which puts the softmax on the one-head-per-pass path)
+and becomes the merge core: it folds the arrived partials of the queries in flight from the pending list (the arrival ring and its
+ticket are dropped) with the RedMule, and it watches the owner's jobs for completion (one RedMule count read per few visits), issues
+the finished job's partial return on the second DMA engine and marks the context free for the take. Two cores now enqueue on the
+RedMule and issue on engine 2, so a ticket lock in the cluster's sync memory guards them: core 0 takes it once per open burst, once
+per take (the two pulls), once per header burst and once per final merge; the merge core per fold and per return. A first version
+had core 0 issue the return at the open as a transfer conditioned on the job's last back GEMM; it was correct but 4-6 % slower on
+the 4x4 (uniform 636, convoy 584 GB/s): the conditioned transfer holds the engine's in-order queue, and the pulls of later jobs
+behind it, until the job ends, which the kernel's own comment had predicted. The merge core issuing the return itself has no such
+hold.
+
+| 4x4, 16 requesters, 16-token blocks | uniform | convoy | core 0 per job (uniform, fine markers) |
+|---|---|---|---|
+| five step-7 changes (reference, 384 KiB variant) | 670.0 | 634.6 | open 1.98 us (4.5 batches), fold 0.15, return 0.12, reset 0.12, Q^T 0.03 |
+| + set 1 (384 KiB variant) | 677.6 | 618.2 | reset 0.03, no Q^T enqueue; the rest unchanged |
+| + set 1 (512 KiB variant, the reference for sets 2 and 3) | 668.6 | 623.8 | |
+| + set 2, 96-row batches | 676.5 | 608.1 | open 2.0 us with 3.1 batches; the open's scoreboard waits grow 0.25 -> 0.77 us |
+| + set 3, the merge core | 663.9 | 612.2 | no fold, no return, no ticket on core 0; its open waits 1.06 us on the scoreboard |
+
+The 4x4 is channel-paced (a job holds 256 tokens, 2.3 us of rows), so the changes move its rate only within the run-to-run
+band; what they do to core 0 shows in the fine traces (`step8_balance/stage8_table_4x4-3D_MulticastQuery_uniform_16req-markers-fine-{no-zeroing-qt-sent-cheap-take,batch96,merge-core}-stripe16-core0-steps.txt`):
+with all three sets core 0's job pitch is 1.85 us for a 2.3 us job, so it now waits for the engines (1.06 us of scoreboard
+waits per job) instead of the engines waiting for it. The 8x8 at 64 requesters, where core 0 was the wall, is the test.

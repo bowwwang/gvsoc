@@ -420,6 +420,51 @@ def stage_points(stage):
         five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
         pts.append((s9wb, point('step8/4x4_B_lsa-iid_seed1_r16_markers-fine_stripe16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, trace_stages=2, **five, **B4)))
         pts.append((m8wb, point('step8/8x8_B_lsa-iid_seed1_r64_markers-fine_stripe16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, trace_stages=2, **five, **B8)))
+    elif stage == 'step8_core0_4x4':
+        # Step 8, core 0's per-job work (user's go-ahead 2026-11-26, KB step-8 note §10): the software changes one set at a time on
+        # the 4x4 at 16 requesters, 16-token blocks, against the kept five step-7 changes. Set 1 = no output zeroing (the first
+        # back GEMM writes from zero), the query transposed by the requester, the take without counter reads.
+        s9wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1}
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        set1 = dict(back_from_zero=1, qt_from_requester=1, cheap_take=1)
+        for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1'), ('lsa-convoy', 'T1024k_rl64_s1')):
+            pts.append((s9wb, point(f'step8/4x4_B_{tag}_seed1_r16_no-zeroing-qt-sent-cheap-take_stripe16/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, **five, **set1, **B4)))
+        pts.append((s9wb, point('step8/4x4_B_lsa-iid_seed1_r16_markers-fine_no-zeroing-qt-sent-cheap-take_stripe16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, trace_stages=2, **five, **set1, **B4)))
+    elif stage == 'step8_core0_4x4_batch':
+        # Set 2 = 96-row batches (gather batch 192: a 64-token job is one batch; +81 KiB of landing slots and buffers, so the 4x4
+        # runs on its 512 KiB variant; the set-1 reference is rerun on that variant for a like-for-like comparison).
+        s9wb5 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512}
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        set1 = dict(back_from_zero=1, qt_from_requester=1, cheap_take=1)
+        for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1'), ('lsa-convoy', 'T1024k_rl64_s1')):
+            pts.append((s9wb5, point(f'step8/4x4_B_{tag}_seed1_r16_no-zeroing-qt-sent-cheap-take_stripe16-tcdm512/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, **five, **set1, **B4)))
+            pts.append((s9wb5, point(f'step8/4x4_B_{tag}_seed1_r16_batch96_stripe16-tcdm512/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, batch=192, **five, **set1, **B4)))
+        pts.append((s9wb5, point('step8/4x4_B_lsa-iid_seed1_r16_markers-fine_batch96_stripe16-tcdm512/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, batch=192, trace_stages=2, **five, **set1, **B4)))
+    elif stage == 'step8_core0_4x4_merge':
+        # Set 3 = the merge core (Spatz core 8 folds the partials from the pending list and watches job completions; the partial
+        # return is a conditioned DMA issued at the open; no arrival ring), on top of sets 1 and 2, 4x4 on the 512 KiB variant.
+        s9wb5 = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512}
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        all3 = dict(merge_incremental=1, arrival_queue=0, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192, merge_core=1)
+        for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1'), ('lsa-convoy', 'T1024k_rl64_s1')):
+            pts.append((s9wb5, point(f'step8/4x4_B_{tag}_seed1_r16_merge-core_stripe16-tcdm512/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, **all3, **B4)))
+        pts.append((s9wb5, point('step8/4x4_B_lsa-iid_seed1_r16_markers-fine_merge-core_stripe16-tcdm512/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, trace_stages=2, **all3, **B4)))
+    elif stage == 'step8_core0_8x8':
+        # The 8x8 comparison the user asked for: uniform list, 64 requesters, 16-token blocks, with sets 1+2 and with all three,
+        # each with a fine-marker twin (core 0's time per job against the §9 trace); convoy with all three.
+        m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        five = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=1)
+        set12 = dict(back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192)
+        all3 = dict(merge_incremental=1, arrival_queue=0, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192, merge_core=1)
+        U = ('lsa-iid', 'T1024k_rl64_qrl1_s1_q64')
+        pts.append((m8wb, point(f'step8/8x8_B_{U[0]}_seed1_r64_batch96_stripe16/t0', 'mem3d', U[1], rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, **five, **set12, **B8)))
+        pts.append((m8wb, point(f'step8/8x8_B_{U[0]}_seed1_r64_markers-fine_batch96_stripe16/t0', 'mem3d', U[1], rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, trace_stages=2, **five, **set12, **B8)))
+        for tag, trace in (U, ('lsa-convoy', 'T1024k_rl64_s1_q64')):
+            pts.append((m8wb, point(f'step8/8x8_B_{tag}_seed1_r64_merge-core_stripe16/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, **all3, **B8)))
+        pts.append((m8wb, point(f'step8/8x8_B_{U[0]}_seed1_r64_markers-fine_merge-core_stripe16/t0', 'mem3d', U[1], rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, trace_stages=2, **all3, **B8)))
     elif stage in ('step8_8x8_r32', 'step8_8x8_r64'):
         # Step 8 on the 8x8 at 32 and 64 requesters (user, 2026-11-25): iid and convoy, 512 / 64 / 16-token striping, dataflow B
         # with the five step-7 changes, 512 KiB local memory; the loaded chip, where the channels should be the wall.
@@ -665,7 +710,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')

@@ -1,0 +1,23 @@
+16 clusters, 256 jobs; job pitch (start to next start) median 2.00 us; core 0 inside a marked step 81 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              1.995   1.00   1.569  open: the whole set-up of a job on core 0 (coarse envelope)
+scoreboard wait            0.774   0.66   1.036  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+bookkeeping                0.528   8.23   0.056  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+wait for a job (poll)      0.369   0.06   5.210  owner role idle: no header to take / no job to open; serving the requester role
+enqueue V^T.P^T            0.197   3.13   0.058  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.157   3.13   0.046  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+merge fold                 0.144   1.00   0.139  requester role: fold one arrived partial into the running result (vector ops + two matrix commands)
+enqueue V^T                0.119   3.13   0.035  open, per batch: enqueue the transpose of the batch's V rows
+issue partial              0.094   1.00   0.090  return: start the two DMAs that send the partial output and its head to the requester
+merge                      0.082   0.06   0.486  requester role: final merge of a query
+issue K rows               0.081   3.13   0.024  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.078   3.13   0.023  open, per batch: write the gather descriptor for the batch's V rows
+send                       0.066   0.06   1.050  requester role: send the query's headers to its owners
+publish batch              0.045   3.13   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+reset context              0.037   1.00   0.035  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+ticket (atomic)            0.017   1.00   0.016  return: fetch a ticket from the requester's arrival counter (atomic add over the sync bus)
+pull Q                     0.016   1.00   0.015  take: start the DMA that copies the query vector (2 KiB) from the requester
+pull list                  0.014   1.00   0.013  take: start the DMA that copies the job's position list from the requester
+end: engine drain          0.003   0.12   0.022  
+end: barrier               0.000   0.06   0.004  
+end: dma wait-all          0.000   0.06   0.004  
