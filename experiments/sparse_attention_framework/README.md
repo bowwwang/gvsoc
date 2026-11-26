@@ -1087,3 +1087,51 @@ of transpose-engine time per query), (c) a job description prepared by the reque
 DMA engine instead of core 0 (the doorbell idea of step 7), (d) the job set-up on an idle softmax core. The merge-side fix
 (parallel folds) stays needed for the under-loaded regime (16 requesters), where the requesters' tail is the wall; at 64
 requesters it would shorten the last 6-10 % of the window only.
+
+**What core 0 does per job, step by step (2026-11-26, stage `step8_trace_fine`, kernel cfg `trace_stages=2`: the fine control-core
+markers; records `step8_balance/stage8_{trace,gantt,table}_8x8-3D_MulticastQuery_uniform_64req-markers-fine-stripe16.*` and
+`..._4x4-3D_MulticastQuery_uniform_16req-markers-fine-stripe16.*`; the step tables `..._core0-steps.txt` from
+`experiments/common/trace_core0_steps.py`, which also lists one job's events on every track: `--cluster 26 --job 30`).** The
+user's question: what the control core does, why, and how long each step takes. The 8x8 point is the uniform list at 64
+requesters with 16-token blocks (1203 GB/s with the fine markers, 1241 without); a job there holds 64 tokens on average (1.45
+batches of up to 64 rows). Time per job on core 0, averaged over the 4080 jobs of the 64 owners (1 GHz, so 1 ns = 1 cycle):
+
+| role | step | what core 0 does | 8x8, per job | 4x4, per job (4.5 batches) |
+|---|---|---|---|---|
+| owner, take | pull list, pull Q | scan the mailbox for a header, copy it, start the two DMAs that fetch the job's position list and the query vector (2 KiB) from the requester | 0.03 us | 0.03 us |
+| owner, open | reset context | wait until the context's previous partial has been issued and the list and query have landed, free the mailbox slot, zero the running max, sum and the 2 KiB output with the vector unit | 0.12 us | 0.12 us |
+| owner, open | enqueue Q^T | put the transpose of the query on the transpose engine (10 register writes) | 0.04 us | 0.03 us |
+| owner, open | before the first batch | loop set-up, the first batch's addresses and start conditions (unmarked) | 0.13 us | 0.13 us |
+| owner, open, per batch | issue K rows, issue V rows | write the two gather descriptors (the batch's row list, the landing slot, the condition "slot free") | 0.05 us x 1.45 | 0.05 us x 4.5 |
+| owner, open, per batch | enqueue K.Q^T, V^T, V^T.P^T | the front matrix command (13 register writes), the transpose of the V rows (10), the back matrix command (13), each with its start conditions on the scoreboard counters | 0.12 us x 1.45 | 0.12 us x 4.5 |
+| owner, open, per batch | publish batch | the batch-table entry for the softmax cores, bump their counter | 0.01 us x 1.45 | 0.01 us x 4.5 |
+| owner, open, per batch | between the commands | addresses and conditions of the next command, loop control (unmarked) | 0.11 us x 1.45 | 0.10 us x 4.5 |
+| owner, return | issue partial, ticket | once the job's last back GEMM is done: start the two DMAs that send the 2 KiB partial and its head to the requester, fetch a ticket from the requester's arrival counter (an atomic add over the sync bus), write the owner id into its ring | 0.12 us | 0.12 us |
+| owner | scoreboard waits | blocked on a counter (the list and query not landed, the previous partial not out) | 0.07 us | 0.25 us |
+| requester | fold | fold one arrived partial into the query's running result: vector ops on m and l, two 128x8x8 matrix commands | 0.15 us | 0.15 us |
+| requester | send, final merge | the query's 64 headers (3.2 us once per query), the final merge | 0.05 us | 0.14 us |
+| | **total on core 0** | | **~1.45 us** of a 1.4-1.55 us job pitch (median start-to-start 1.37 us, mean 1.55) | ~3.3 us of a 2.5 us pitch (the open of one job overlaps the previous job's rows) |
+
+The engines in the same job (8x8, cluster 26, job 30): gather engine K rows 0.67 us and V rows 0.33 us (64 rows each, 16 KiB, the
+first including its queue wait), RedMule 0.49 us (four matrix commands, two of them for the 4-row second batch), transpose engine
+0.47 us (Q^T and two V^T), the cluster-to-cluster engine ~0.3 us for the return. So core 0 is busy about 1.45 us per job and
+every engine under 0.7 us: the owner is paced by its control core, as the coarse trace said; the fine trace says by what. Two
+thirds of core 0's job time is the open (0.89 us), of which 0.42 us is the per-batch command stream (0.29 us per batch: 2 gather
+descriptors, 3 engine commands, 1 table entry, and the arithmetic between them) and 0.47 us is per job (reset, Q^T, loop set-up,
+the scan). On the 4x4 the per-batch cost is the same (0.28 us per batch) but a job has 4.5 batches of rows worth 2.3 us of
+channel time, so the control core hides under the rows; on the 8x8 a job has 1.45 batches worth 0.6 us, and does not.
+
+What can go, and how far each goes (per job, 8x8; the user's decision): in software, (a) one batch per job (batches of up to 128
+rows: a 64-68-row job is issued once instead of as 64 + 4 rows) -0.13 us; (b) the first back GEMM of a job writing the output
+instead of accumulating into zeros (the enqueue already carries a from-zero flag, used by the front GEMM) removes the 2 KiB zeroing:
+-0.10 us; (c) the requester sending the query already transposed (one transpose per query instead of one per job) -0.04 us on core 0
+and 0.14 us on the transpose engine; (d) the fold of the requester role on one of the softmax cores -0.15 us; (e) the arithmetic
+between the commands precomputed (the conditions are counter thresholds known at take time) perhaps -0.15 us. Together about
+-0.55 us of 1.45, which brings core 0 to ~0.9 us per job: still the pacing resource (the channel's share of a job is 0.6 us), but
+the chip's rate would follow (window ~108 -> ~70 us at 64 requesters). The rest only goes by taking the job issue off core 0, which
+is the producer-consumer form the user asked about: (f) a second control core for the owner role (core 0 keeps the requester
+role; or two owner cores issuing alternate jobs, which needs the engine queues' in-order conditions allocated atomically), or
+(g) a job sequencer in hardware: the requester's header already is a complete job description (list address, token count, query
+address, result slot); a unit that expands it into the per-batch gathers, matrix commands, transposes and table entries, with the
+scoreboard conditions it already uses, leaves core 0 the return and the fold (~0.3 us per job) and makes the engines, at 0.5-0.7 us
+per job each, the next wall: up to ~2x on this point (window ~108 -> ~55 us, the chip at ~70 % of its channel bandwidth).

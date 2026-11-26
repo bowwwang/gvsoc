@@ -1,0 +1,107 @@
+64 clusters, 4080 jobs; job pitch (start to next start) median 1.37 us; core 0 inside a marked step 73 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              0.889   1.00   0.723  open: the whole set-up of a job on core 0 (coarse envelope)
+bookkeeping                0.374   4.89   0.078  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+merge fold                 0.146   1.00   0.140  requester role: fold one arrived partial into the running result (vector ops + two matrix commands)
+wait for a job (poll)      0.135   0.02   8.813  owner role idle: no header to take / no job to open; serving the requester role
+reset context              0.117   1.00   0.115  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+issue partial              0.101   1.00   0.098  return: start the two DMAs that send the partial output and its head to the requester
+scoreboard wait            0.071   0.06   0.103  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+enqueue V^T.P^T            0.070   1.45   0.048  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.060   1.45   0.041  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+send                       0.050   0.02   3.165  requester role: send the query's headers to its owners
+enqueue V^T                0.047   1.45   0.032  open, per batch: enqueue the transpose of the batch's V rows
+enqueue Q^T                0.038   1.00   0.035  open: enqueue the transpose of the query on the transpose engine
+issue K rows               0.036   1.45   0.024  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.034   1.45   0.023  open, per batch: write the gather descriptor for the batch's V rows
+ticket (atomic)            0.021   1.00   0.021  return: fetch a ticket from the requester's arrival counter (atomic add over the sync bus)
+publish batch              0.019   1.45   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+pull list                  0.016   1.00   0.014  take: start the DMA that copies the job's position list from the requester
+pull Q                     0.015   1.00   0.014  take: start the DMA that copies the query vector (2 KiB) from the requester
+merge                      0.003   0.02   0.203  requester role: final merge of a query
+end: engine drain          0.001   0.03   0.022  
+end: barrier               0.000   0.02   0.004  
+end: dma wait-all          0.000   0.02   0.004  
+
+cluster 26, job 30: 991.59 .. 993.76 us (next job starts 993.26)
+   -1.801 + 2.207  owner job (core 0)   job 29
+   -0.534 + 0.585  iDMA2 c2c            partial O^T
+   -0.519 + 0.571  iDMA2 c2c            partial head
+   -0.459 + 0.515  iDMA2 c2c            write 4 B
+   -0.344 + 0.203  transpose            V^T job 29 b0
+   -0.327 + 0.155  requester (core 0)   merge fold
+   -0.141 + 0.132  RedMule              back V^T.P^T job 29 b0 [128x64x8]
+   -0.140 + 0.135  transpose            V^T job 29 b1
+   -0.066 + 0.014  owner job (core 0)   pull list job 33
+   -0.056 + 0.874  iDMA2 c2c            pull list
+   -0.052 + 0.014  owner job (core 0)   pull Q job 33
+   -0.043 + 0.970  iDMA2 c2c            pull Q
+   -0.008 + 0.141  RedMule              front K.Q^T job 29 b1 [4x128x8]
+    0.000 + 2.165  owner job (core 0)   job 30
+    0.000 + 1.014  owner job (core 0)   open next job b30
+    0.000 + 0.069  owner job (core 0)   bookkeeping
+    0.069 + 0.115  owner job (core 0)   reset context job 30
+    0.186 + 0.039  owner job (core 0)   enqueue Q^T job 30
+    0.224 + 0.137  transpose            Q^T job 30
+    0.225 + 0.178  owner job (core 0)   bookkeeping
+    0.379 + 0.027  RedMule              back V^T.P^T job 29 b1 [128x4x8]
+    0.403 + 0.024  owner job (core 0)   issue K rows job 14 b0
+    0.407 + 0.028  RedMule              merge q0: O^T.diag(e) owner 57 [128x8x8]
+    0.421 + 0.668  iDMA gather          K rows (64) job 30 b0
+    0.427 + 0.023  owner job (core 0)   issue V rows job 14 b0
+    0.436 + 0.033  RedMule              merge q0: O^T.diag(e) owner 57 [128x8x8]
+    0.445 + 0.644  iDMA gather queue 1  queued job 30 b0
+    0.450 + 0.032  owner job (core 0)   bookkeeping
+    0.482 + 0.041  owner job (core 0)   enqueue K.Q^T job 14 b0
+    0.527 + 0.032  owner job (core 0)   enqueue V^T job 14 b0
+    0.563 + 0.048  owner job (core 0)   enqueue V^T.P^T job 14 b0
+    0.618 + 0.013  owner job (core 0)   publish batch job 14 b0
+    0.631 + 0.080  owner job (core 0)   bookkeeping
+    0.711 + 0.024  owner job (core 0)   issue K rows job 14 b1
+    0.729 + 0.694  iDMA gather queue 0  queued job 30 b1
+    0.735 + 0.023  owner job (core 0)   issue V rows job 14 b1
+    0.753 + 0.686  iDMA gather queue 1  queued job 30 b1
+    0.758 + 0.032  owner job (core 0)   bookkeeping
+    0.790 + 0.041  owner job (core 0)   enqueue K.Q^T job 14 b1
+    0.835 + 0.032  owner job (core 0)   enqueue V^T job 14 b1
+    0.871 + 0.048  owner job (core 0)   enqueue V^T.P^T job 14 b1
+    0.926 + 0.013  owner job (core 0)   publish batch job 14 b1
+    0.939 + 0.075  owner job (core 0)   bookkeeping
+    1.077 + 0.091  owner job (core 0)   issue partial job 29
+    1.089 + 0.334  iDMA gather          V rows (64) job 30 b0
+    1.089 + 0.188  RedMule              front K.Q^T job 30 b0 [64x128x8]
+    1.096 + 0.338  iDMA2 c2c            partial O^T
+    1.111 + 0.327  iDMA2 c2c            partial head
+    1.119 + 0.018  owner job (core 0)   ticket (atomic)
+    1.161 + 0.293  iDMA2 c2c            write 4 B
+    1.311 + 0.165  requester (core 0)   merge fold
+    1.423 + 0.016  iDMA gather          K rows (4) job 30 b1
+    1.423 + 0.196  transpose            V^T job 30 b0
+    1.439 + 0.016  iDMA gather          V rows (4) job 30 b1
+    1.604 + 0.014  owner job (core 0)   pull list job 34
+    1.614 + 0.031  iDMA2 c2c            pull list
+    1.618 + 0.014  owner job (core 0)   pull Q job 34
+    1.619 + 0.135  RedMule              back V^T.P^T job 30 b0 [128x64x8]
+    1.620 + 0.134  transpose            V^T job 30 b1
+    1.627 + 0.052  iDMA2 c2c            pull Q
+    1.670 + 1.910  owner job (core 0)   job 31
+    1.670 + 1.060  owner job (core 0)   open next job b31
+    1.670 + 0.069  owner job (core 0)   bookkeeping
+    1.739 + 0.115  owner job (core 0)   reset context job 31
+    1.755 + 0.140  RedMule              front K.Q^T job 30 b1 [4x128x8]
+    1.854 + 0.035  owner job (core 0)   enqueue Q^T job 31
+    1.888 + 0.137  transpose            Q^T job 31
+    1.889 + 0.188  owner job (core 0)   bookkeeping
+    2.077 + 0.034  owner job (core 0)   issue K rows job 15 b0
+    2.105 + 0.404  iDMA gather          K rows (64) job 31 b0
+    2.111 + 0.035  owner job (core 0)   issue V rows job 15 b0
+    2.134 + 0.031  RedMule              back V^T.P^T job 30 b1 [128x4x8]
+    2.141 + 0.368  iDMA gather queue 1  queued job 31 b0
+    2.146 + 0.032  owner job (core 0)   bookkeeping
+    2.166 + 0.033  RedMule              merge q0: O^T.diag(e) owner 48 [128x8x8]
+    2.178 + 0.041  owner job (core 0)   enqueue K.Q^T job 15 b0
+    2.200 + 0.035  RedMule              merge q0: O^T.diag(e) owner 48 [128x8x8]
+    2.223 + 0.032  owner job (core 0)   enqueue V^T job 15 b0
+    2.259 + 0.048  owner job (core 0)   enqueue V^T.P^T job 15 b0
+    2.314 + 0.013  owner job (core 0)   publish batch job 15 b0
+    2.327 + 0.080  owner job (core 0)   bookkeeping
