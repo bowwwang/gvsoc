@@ -1231,3 +1231,37 @@ engine is busy 55-60 % and the RedMule 30-32 % (46-52 and 25 % before). Core 0 i
 and the chip reads at 43 % of its channel bandwidth. The three sets together: uniform 1241 -> 1601 GB/s, convoy 1139 -> 1372, on
 the point where core 0 was the wall; against the step-6 baseline at 64 requesters (one header per burst, 512-token blocks) the
 uniform list stands at 1230 -> 1601 (1.30x) and the convoy list at 593 -> 1372 (2.31x).
+
+**Owner groups (the user's idea, 2026-11-26 17:30; KB step-8 note §15-16; harness knob `owner_group` 2 or 4; stages
+`step8_group_4x4`, `step8_group_8x8`; records `step8_balance/stage8_{trace,gantt,table}_8x8-3D_MulticastQuery_uniform_64req-markers-fine-owner-{pairs,quads}-stripe16.*`).**
+G adjacent clusters form a group (pairs: ids 2k and 2k+1; quads: the 2x2 blocks); member m of a group serves the requesters
+with id mod G = m, and its job for a query holds the query's tokens on all G channels of the group, the partner channels' rows
+crossing one or two mesh hops. The placement, and so the channel balance, is unchanged; a job is G times longer; jobs per owner,
+headers per query and partials to fold are divided by G; each owner's rows are the sum over G channels, which also evens the
+owners (convoy: rows per owner max/mean 1.65 -> 1.56 pairs -> 1.43 quads). Software only: the gather engine's 32-bit indices
+cover the whole 3D region, and the job segmentation is the harness's (`exp2.py`). All six 8x8 points and both 4x4 points pass
+the reference check. The 4x4 (16 requesters, gather-bound) loses ~10 % with pairs (uniform 674.8 -> 606.9, convoy 614.4 ->
+557.5): half of each job's rows now come over the mesh and the channels are used less well while active (84 -> 74 %).
+
+| 8x8, 64 requesters, 16-token blocks, all three core-0 sets | uniform | window | chip-level | busiest channel | convoy | window | mesh bytes per useful byte |
+|---|---|---|---|---|---|---|---|
+| no groups (every owner serves every requester) | 1605.8 | 83.6 us | 44 % | 48 % | 1393.1 | 96.3 us | 0.41 |
+| owner pairs | **1841.8 (+14.7 %)** | 72.9 us | 50 % | 55 % | **1471.2 (+5.6 %)** | 91.2 us | 0.74 |
+| owner quads | 1844.0 (+14.8 %) | 72.8 us | 50 % | 55 % | 1463.2 (+5.0 %) | 91.7 us | 1.16 |
+
+What the fine traces say (uniform): with pairs a job holds 128 tokens (1.8 batches of 96), 32 jobs per owner at a pitch of
+1.3-1.4 us; core 0's open is 1.5 us per job but it now waits 0.7 us per job on the scoreboard for the engines, i.e. it has
+stopped pacing; the gather engine is busy 68-70 % of the window (55-60 % before) with its slices running at 42-45 GB/s (88-96
+rows each), the second DMA engine 70-75 %, the RedMule 30 %. With quads (256-token jobs, 3 batches, 16 jobs per owner at 3.2 us)
+core 0 waits 2.0 us per job and the gather engine is busy 79-86 %: the owner's gather engine is the new wall, and it runs below
+the channel's peak because three quarters of its rows come over the mesh with 1.4 us average access latency against 0.4 us local
+(the engine's outstanding requests cap its throughput at a longer round trip), so quads bring nothing beyond pairs and triple the
+mesh bytes. The channels themselves are at 50 % (busiest 55 %). For the convoy list the gain is smaller because its slowest owners
+(the groups holding the hot channels) still set the window: owners done at 37-90 % of it with pairs.
+
+Reading. The idea does what it was meant to do: the owner's fixed cost per job is amortised over two to four times the rows,
+core 0 is no longer the pacing resource, and the uniform list gains 15 % on top of the core-0 changes (1241 -> 1842 GB/s since
+the start of step 8 on this point, 1.48x; convoy 1139 -> 1471, 1.29x). Pairs are the form to keep: quads give the same rate for
+three times the mesh traffic. The next wall is the gather engine's throughput on remote rows (a hardware parameter, the
+outstanding bursts per engine, or the second gather queue for the remote half), and for the convoy list the per-owner imbalance
+(1.56), which lever 2, the job split, or hot-block duplication would address.
