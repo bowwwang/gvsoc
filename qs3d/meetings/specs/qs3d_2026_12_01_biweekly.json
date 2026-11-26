@@ -535,6 +535,11 @@
    "left_width": 4.8
   },
   {
+   "title": "Status: the control flow inside a cluster after step 8 (dataflow B, one job)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_schematic_8x8-3D_MulticastQuery_uniform_64req-control-flow.png",
+   "caption": "Lanes = who acts, boxes = what they do for one job, arrows = the scoreboard counter a step waits on, dashed = what frees the next job. Core 0 takes and opens jobs; the engines chain themselves; the merge core returns finished jobs and folds arrived partials"
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
@@ -617,6 +622,11 @@
    "title": "Backup: the merge core at work — cluster 25 and all clusters (uniform, 64 requesters, fine markers)",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-fine-merge-core-stripe16.png",
    "caption": "Softmax core 8 (bottom track of the cluster view): returns in blue, folds in purple; the requester track of core 0 holds only the send and the final merge"
+  },
+  {
+   "title": "Backup: the same job measured — job 30 on cluster 40 (uniform, 64 requesters, fine markers)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-fine-merge-core-sleep-one-job.png",
+   "caption": "Taken at 0, opened at 1.95 us, its rows read 2.2-3.2 us, matrix commands and softmax 2.8-3.6 us, returned by the merge core at 3.65 us; the lanes in between belong to the neighbouring jobs (pale)"
   }
  ]
 }
