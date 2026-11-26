@@ -540,7 +540,7 @@
    "caption": "Lanes = who acts, boxes = what they do for one job, arrows = the scoreboard counter a step waits on, dashed = what frees the next job. Core 0 takes and opens jobs; the engines chain themselves; the merge core returns finished jobs and folds arrived partials"
   },
   {
-   "title": "Result: owner groups (user's idea) — longer jobs instead of less control work: +15 % uniform, +6 % convoy on the 8x8",
+   "title": "Result: owner groups (user's idea) — +15 % uniform, +6 % convoy on the 8x8",
    "left": [
     {
      "heading": "The idea: G adjacent clusters share their channels' jobs"
@@ -564,7 +564,7 @@
    ],
    "right": {
     "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_bar_8x8-3D_MulticastQuery_uniform-convoy_64req-owner-groups.png",
-    "caption": "Left: rate over the chip window. Right: per job on the uniform list, core 0's set-up and its waits for the engines (the job pitch as a mark) and the gather engine's busy share"
+    "caption": "Left: rate over the chip window. Right: per job (uniform), core 0's set-up and its waits for the engines, the gather engine's busy share"
    },
    "left_width": 4.8
   },
