@@ -1158,7 +1158,15 @@ per take (the two pulls), once per header burst and once per final merge; the me
 had core 0 issue the return at the open as a transfer conditioned on the job's last back GEMM; it was correct but 4-6 % slower on
 the 4x4 (uniform 636, convoy 584 GB/s): the conditioned transfer holds the engine's in-order queue, and the pulls of later jobs
 behind it, until the job ends, which the kernel's own comment had predicted. The merge core issuing the return itself has no such
-hold.
+hold. The lock took four tries, all correct on the 4x4 and only the last one fit for the 8x8: (1) a ticket lock entirely in the
+chip's sync memory (the atomic add for the ticket and the spin on the serving counter): the 64 clusters of the 8x8 then poll one
+shared memory, which serves them in cluster order, and the owners finish 82-245 us apart (542 GB/s at 64 requesters); (2) the
+ticket still taken in the sync memory, the serving counter spun on in the cluster's own memory: the spin is gone but the four
+atomic adds per job and cluster still queue at the one memory (owners done 77-153 us apart, 861 GB/s uniform, 822 convoy, the fine
+trace showing core 0 idle-polling 0.67 us per job for contexts the merge core frees late); (3) Peterson's two-party lock with a
+fence instruction hung (the fence, presumably untrapped); (4) the kept form, kernel cfg `mc_lock=1`: the ticket by an atomic add
+on a word in the cluster's own memory, the spin on a local serving counter, nothing remote (4x4: 669.6 GB/s; Peterson without
+the fence, `mc_lock=2`, 671.4, both passing). Lesson: on this chip a lock may touch nothing outside the cluster.
 
 | 4x4, 16 requesters, 16-token blocks | uniform | convoy | core 0 per job (uniform, fine markers) |
 |---|---|---|---|
@@ -1166,9 +1174,57 @@ hold.
 | + set 1 (384 KiB variant) | 677.6 | 618.2 | reset 0.03, no Q^T enqueue; the rest unchanged |
 | + set 1 (512 KiB variant, the reference for sets 2 and 3) | 668.6 | 623.8 | |
 | + set 2, 96-row batches | 676.5 | 608.1 | open 2.0 us with 3.1 batches; the open's scoreboard waits grow 0.25 -> 0.77 us |
-| + set 3, the merge core | 663.9 | 612.2 | no fold, no return, no ticket on core 0; its open waits 1.06 us on the scoreboard |
+| + set 3, the merge core | 668.3 | 616.3 | no fold, no return, no ticket on core 0; its open waits 1.07 us on the scoreboard |
 
 The 4x4 is channel-paced (a job holds 256 tokens, 2.3 us of rows), so the changes move its rate only within the run-to-run
 band; what they do to core 0 shows in the fine traces (`step8_balance/stage8_table_4x4-3D_MulticastQuery_uniform_16req-markers-fine-{no-zeroing-qt-sent-cheap-take,batch96,merge-core}-stripe16-core0-steps.txt`):
 with all three sets core 0's job pitch is 1.85 us for a 2.3 us job, so it now waits for the engines (1.06 us of scoreboard
 waits per job) instead of the engines waiting for it. The 8x8 at 64 requesters, where core 0 was the wall, is the test.
+
+**The 8x8 at 64 requesters, sets 1 and 2 (stages `step8_core0_8x8_diag`, `step8_core0_8x8`; records
+`step8_balance/stage8_{trace,gantt,table}_8x8-3D_MulticastQuery_uniform_64req-markers-fine-batch96-stripe16.*`).** Uniform
+list, 16-token blocks; the marked points carry the coarse markers (1-2 % under the unmarked rate), the fine point the fine ones.
+
+| 8x8, uniform, 16-token blocks | 16 requesters, marked | 64 requesters, marked | 64 requesters, unmarked | core 0 per job at 64 req (fine markers) |
+|---|---|---|---|---|
+| five step-7 changes (reference) | 768.3 (unmarked) | 1220.2 | 1241.3 | open 0.89 us (1.45 batches), reset 0.12, Q^T 0.04, fold 0.15, return 0.12; pitch 1.37 us, window 108 us |
+| + set 1 | 776.7 | 1270.7 | | |
+| + set 2, 96-row batches | 788.5 | 1355.8 | **1351.6** (+8.9 %) | open 0.70 us (1.11 batches), reset 0.04, no Q^T, fold 0.15, return 0.10; pitch 1.23 us, window 100.5 us |
+
+Core 0's time per job falls from ~1.45 to ~1.2 us (the open from 0.89 to 0.70 us: 0.08 us from the zeroing, 0.04 from the
+transpose, 0.1 from the second batch; the take's counter reads were not measurable on the 8x8 either), the job pitch from 1.37
+to 1.23 us, and the chip's rate rises 9 %. Core 0 is still the pacing resource (inside a marked step 70 % of the window, the
+channels at ~37 %): the fold and the return, 0.25 us per job, are what set 3 takes off it.
+
+A watchdog lesson on the way (2026-11-26 11:40-12:20): an unmarked 8x8 run writes no trace line during its window, so the
+trace-line watchdog raised a false stall and three healthy runs were killed; the watchdog now takes the newest file in the run
+directory (the DRAM recorder databases keep growing) as liveness. And two stages must not build at the same time: they share
+the generated kernel header, and a point compiled against another point's header fails the preload layout check (seen once).
+
+**The 8x8 at 64 requesters, set 3 (the merge core; records
+`step8_balance/stage8_{trace,gantt,table}_8x8-3D_MulticastQuery_uniform_64req-markers-fine-merge-core-stripe16.*`, the step tables
+`..._merge-core-stripe16-core0-steps.txt` and, for the rejected form, `..._merge-core-pending-list-stripe16-core0-steps.txt`).**
+The merge core needed two more rounds on the 8x8 after the lock. Its first form folded from the pending list (a scan of the
+unfolded partials' flags on every visit): 852 GB/s uniform, 823 convoy, the owners done in cluster order 77-153 us apart. The
+fine trace showed why: on cluster 40 the merge core returned each finished job 7-9 us after its last back GEMM, one return every
+2.7 us, and the owner's next take waited for it (take 0.10 us ahead of its open instead of 1.5 us). The scan's cost grows with the
+unfolded partials, up to 64 flag reads per visit, each a few dozen cycles with nine cores fetching from the cluster's one
+instruction memory, so the completion watch ran slowest on the clusters whose partials arrive last (every owner serves the
+requesters in slot order, so requester k's partials arrive at a time proportional to k). The kept form folds from the arrival
+ring again (the merge core's return takes the ticket and writes the owner id into the requester's ring; the requester's merge core
+reads one word per visit) and watches completions on every visit:
+
+| 8x8, 64 requesters, 16-token blocks | uniform | convoy | window | chip-level channel use | core 0 per job (uniform, fine markers) |
+|---|---|---|---|---|---|
+| five step-7 changes (reference) | 1241.3 | 1138.5 | 108 / 118 us | 34 / 31 % | ~1.45 us: open 0.89, fold 0.15, return 0.12, reset 0.12, Q^T 0.04; pitch 1.37 us |
+| + sets 1 and 2 | 1351.6 (+8.9 %) | (not run) | 99 us | 37 % | ~1.2 us: open 0.70, fold 0.15, return 0.10; pitch 1.23 us |
+| + set 3, merge core, pending list | 852.0 | 823.0 | 158 / 163 us | 23 / 22 % | open 0.78, idle polling 0.67 (contexts freed late); pitch 1.67 us |
+| + set 3, merge core, arrival ring (**kept**) | **1600.7 (+29 %)** | **1372.4 (+20.5 %)** | 84 / 98 us | 43 / 37 % | ~1.1 us: open 0.81, no fold, no return, no ticket; pitch 0.93 us (median), 1.19 (mean) |
+
+With the kept form the partial return follows the job's last back GEMM by 0.06-0.08 us on every cluster, a job is taken 1.5-1.8 us
+before its open again, core 0 is inside a marked step 74 % of the window (its open grew 0.70 -> 0.81 us: the lock and the shared
+instruction memory), the merge core spends 64 x 0.20 us folding and 64 x 0.15 us returning (26 % of the window), the gather
+engine is busy 55-60 % and the RedMule 30-32 % (46-52 and 25 % before). Core 0 is still the pacing resource at 1.19 us per job,
+and the chip reads at 43 % of its channel bandwidth. The three sets together: uniform 1241 -> 1601 GB/s, convoy 1139 -> 1372, on
+the point where core 0 was the wall; against the step-6 baseline at 64 requesters (one header per burst, 512-token blocks) the
+uniform list stands at 1230 -> 1601 (1.30x) and the convoy list at 593 -> 1372 (2.31x).

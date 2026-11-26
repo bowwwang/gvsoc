@@ -505,6 +505,36 @@
    "left_width": 4.8
   },
   {
+   "title": "Result: core 0's per-job work cut in software — the 8x8 at 64 requesters +29 % (uniform), +20 % (convoy)",
+   "left": [
+    {
+     "heading": "What core 0 did per job (fine markers, 64-token jobs): ~1.45 us, more than the job's rows (0.6 us)"
+    },
+    {
+     "bullets": [
+      "set 1: the first back GEMM writes the output (no 2 KiB zeroing), the requester sends the query already transposed, the take reads no counters",
+      "set 2: 96-row batches, a 64-token job is one batch (1.45 → 1.11 batches per job)",
+      "set 3: Spatz core 8 becomes the **merge core**: folds the arrived partials (arrival ring) and returns the finished jobs; core 0 keeps the take, the open and the sends; a lock in the cluster's own memory guards the RedMule queue and engine 2"
+     ]
+    },
+    {
+     "heading": "8x8, 64 requesters, 16-token blocks"
+    },
+    {
+     "bullets": [
+      "uniform **1241 → 1352 → 1601 GB/s**, convoy **1139 → 1372**; window 108 → 84 us; chip at 43 % of its channel bandwidth (34 before)",
+      "core 0 per job ~1.45 → ~1.1 us, job pitch 1.37 → 0.93 us; still the pacing resource (the open burst, 0.8 us)",
+      "lessons from three failed forms: a lock may touch nothing outside the cluster (the sync memory serialises the 64 clusters); the merge core must do O(1) work per visit (a pending-list scan starved the owner); nine cores share one instruction memory"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_bar_8x8-3D_MulticastQuery_uniform-convoy_64req-core0-changes.png",
+    "caption": "Left: core 0's time per job by step, the job pitch as a mark. Right: rate over the chip window. All points pass the reference check"
+   },
+   "left_width": 4.8
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
@@ -533,7 +563,7 @@
    "title": "Next step",
    "bullets": [
     "**Striping granularity as the default** (16-token blocks), then lever 2: the job split for the heaviest owners (I6) on the 4x4",
-    "**The 8x8 series is done** (16 / 32 / 64 requesters x 512 / 64 / 16-token blocks): the loaded chip is paced by core 0's fixed work per job (1.0 us set-up for a 64-token job). Decide the next lever: one batch per job, Q sent transposed, job description by DMA (doorbell), or set-up on a softmax core; parallel folds for the under-loaded regime",
+    "**Core 0's per-job work cut in software** (sets 1-3, all passing): the 8x8 at 64 requesters reads at 43 % of its channel bandwidth, core 0 still paces at ~1.1 us per job (the open burst). Next lever: the job issue off core 0 (a hardware job sequencer from the header, or the open burst on a second core), then the lever-2 job split and the I7 / I0b decisions",
     "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order)",
     "Then step 6 phases 2 and 3 on the corrected baseline"
    ]
@@ -582,6 +612,11 @@
    "title": "Backup: convoy list, 8x8, 64 requesters, per-channel used/available at 512 / 64 / 16-token blocks",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_convoy_64req-stripe512-64-16.png",
    "caption": "Busiest channel 72 → 63 → 51 % of its bandwidth, window 204 → 131 → 118 us; the uniform counterpart is filed next to it"
+  },
+  {
+   "title": "Backup: the merge core at work — cluster 25 and all clusters (uniform, 64 requesters, fine markers)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-fine-merge-core-stripe16.png",
+   "caption": "Softmax core 8 (bottom track of the cluster view): returns in blue, folds in purple; the requester track of core 0 holds only the send and the final merge"
   }
  ]
 }

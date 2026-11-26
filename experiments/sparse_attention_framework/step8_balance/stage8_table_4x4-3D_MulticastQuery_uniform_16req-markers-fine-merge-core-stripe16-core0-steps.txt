@@ -1,20 +1,20 @@
-16 clusters, 256 jobs; job pitch (start to next start) median 1.85 us; core 0 inside a marked step 82 % of its window
+16 clusters, 256 jobs; job pitch (start to next start) median 1.94 us; core 0 inside a marked step 84 % of its window
 step                      us/job  n/job  median  what core 0 does
-open next job              2.223   1.00   1.627  open: the whole set-up of a job on core 0 (coarse envelope)
-scoreboard wait            1.062   0.71   1.377  wait on a scoreboard counter (an engine has not finished something core 0 needs)
-bookkeeping                0.538   8.21   0.051  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
-wait for a job (poll)      0.331   0.32   0.087  owner role idle: no header to take / no job to open; serving the requester role
-enqueue V^T.P^T            0.194   3.13   0.058  open, per batch: enqueue the back matrix command (output += V^T . P^T)
-enqueue K.Q^T              0.159   3.13   0.047  open, per batch: enqueue the front matrix command (scores = K . Q^T)
-merge                      0.139   0.06   2.276  requester role: final merge of a query
-enqueue V^T                0.110   3.13   0.033  open, per batch: enqueue the transpose of the batch's V rows
-issue K rows               0.078   3.13   0.023  open, per batch: write the gather descriptor for the batch's K rows
+open next job              2.239   1.00   1.692  open: the whole set-up of a job on core 0 (coarse envelope)
+scoreboard wait            1.068   0.71   1.463  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+bookkeeping                0.545   8.21   0.051  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+wait for a job (poll)      0.309   0.18   0.102  owner role idle: no header to take / no job to open; serving the requester role
+enqueue V^T.P^T            0.201   3.13   0.059  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.162   3.13   0.046  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+merge                      0.157   0.06   2.575  requester role: final merge of a query
+enqueue V^T                0.114   3.13   0.033  open, per batch: enqueue the transpose of the batch's V rows
+issue K rows               0.080   3.13   0.023  open, per batch: write the gather descriptor for the batch's K rows
 issue V rows               0.068   3.13   0.020  open, per batch: write the gather descriptor for the batch's V rows
-send                       0.068   0.06   1.080  requester role: send the query's headers to its owners
-publish batch              0.043   3.13   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+send                       0.067   0.06   1.066  requester role: send the query's headers to its owners
+publish batch              0.047   3.13   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
 reset context              0.041   1.00   0.038  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
-pull Q                     0.016   1.00   0.015  take: start the DMA that copies the query vector (2 KiB) from the requester
-pull list                  0.016   1.00   0.015  take: start the DMA that copies the job's position list from the requester
+pull Q                     0.019   1.00   0.018  take: start the DMA that copies the query vector (2 KiB) from the requester
+pull list                  0.017   1.00   0.016  take: start the DMA that copies the job's position list from the requester
 end: engine drain          0.003   0.12   0.022  
 end: barrier               0.000   0.06   0.004  
 end: dma wait-all          0.000   0.06   0.004  

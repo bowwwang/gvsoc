@@ -1,0 +1,57 @@
+64 clusters, 4080 jobs; job pitch (start to next start) median 1.64 us; core 0 inside a marked step 42 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              0.770   1.00   0.655  open: the whole set-up of a job on core 0 (coarse envelope)
+wait for a job (poll)      0.666   7.22   0.078  owner role idle: no header to take / no job to open; serving the requester role
+bookkeeping                0.355   4.21   0.073  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+scoreboard wait            0.137   0.42   0.174  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+enqueue V^T.P^T            0.066   1.11   0.057  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.054   1.11   0.046  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+send                       0.046   0.02   2.960  requester role: send the query's headers to its owners
+reset context              0.041   1.00   0.038  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+enqueue V^T                0.038   1.11   0.033  open, per batch: enqueue the transpose of the batch's V rows
+issue K rows               0.028   1.11   0.023  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.024   1.11   0.020  open, per batch: write the gather descriptor for the batch's V rows
+pull Q                     0.019   1.00   0.018  take: start the DMA that copies the query vector (2 KiB) from the requester
+pull list                  0.015   1.00   0.015  take: start the DMA that copies the job's position list from the requester
+publish batch              0.015   1.11   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+merge                      0.009   0.02   0.573  requester role: final merge of a query
+end: engine drain          0.002   0.03   0.021  
+end: barrier               0.000   0.02   0.004  
+end: dma wait-all          0.000   0.02   0.004  
+
+cluster 40, job 30: 1100.07 .. 1101.62 us (next job starts 1102.38)
+   -0.253 + 0.078  requester (core 0)   wait for a job (poll)
+   -0.192 + 0.095  iDMA2 c2c            partial O^T
+   -0.166 + 0.070  iDMA2 c2c            partial head
+   -0.096 + 0.015  owner job (core 0)   pull list job 30
+   -0.086 + 0.057  iDMA2 c2c            pull list
+   -0.081 + 0.018  owner job (core 0)   pull Q job 30
+   -0.071 + 0.080  iDMA2 c2c            pull Q
+    0.000 + 1.555  owner job (core 0)   job 30
+    0.000 + 0.577  owner job (core 0)   open next job b30
+    0.000 + 0.055  owner job (core 0)   bookkeeping
+    0.055 + 0.038  owner job (core 0)   reset context job 30
+    0.093 + 0.144  owner job (core 0)   bookkeeping
+    0.237 + 0.023  owner job (core 0)   issue K rows job 14 b0
+    0.255 + 0.498  iDMA gather          K rows (84) job 30 b0
+    0.260 + 0.020  owner job (core 0)   issue V rows job 14 b0
+    0.275 + 0.478  iDMA gather queue 1  queued job 30 b0
+    0.280 + 0.033  owner job (core 0)   bookkeeping
+    0.313 + 0.046  owner job (core 0)   enqueue K.Q^T job 14 b0
+    0.363 + 0.033  owner job (core 0)   enqueue V^T job 14 b0
+    0.400 + 0.057  owner job (core 0)   enqueue V^T.P^T job 14 b0
+    0.464 + 0.013  owner job (core 0)   publish batch job 14 b0
+    0.477 + 0.100  owner job (core 0)   bookkeeping
+    0.695 + 0.076  requester (core 0)   wait for a job (poll)
+    0.753 + 0.439  iDMA gather          V rows (84) job 30 b0
+    0.753 + 0.199  RedMule              front K.Q^T job 30 b0 [84x128x8]
+    0.810 + 0.077  requester (core 0)   wait for a job (poll)
+    0.925 + 0.102  requester (core 0)   wait for a job (poll)
+    1.089 + 0.099  requester (core 0)   wait for a job (poll)
+    1.192 + 0.213  transpose            V^T job 30 b0
+    1.248 + 0.079  requester (core 0)   wait for a job (poll)
+    1.365 + 0.076  requester (core 0)   wait for a job (poll)
+    1.405 + 0.150  RedMule              back V^T.P^T job 30 b0 [128x84x8]
+    1.479 + 0.076  requester (core 0)   wait for a job (poll)
+    1.593 + 0.076  requester (core 0)   wait for a job (poll)
+    1.707 + 0.076  requester (core 0)   wait for a job (poll)
