@@ -1219,9 +1219,12 @@ reads one word per visit) and watches completions on every visit:
 | five step-7 changes (reference) | 1241.3 | 1138.5 | 108 / 118 us | 34 / 31 % | ~1.45 us: open 0.89, fold 0.15, return 0.12, reset 0.12, Q^T 0.04; pitch 1.37 us |
 | + sets 1 and 2 | 1351.6 (+8.9 %) | (not run) | 99 us | 37 % | ~1.2 us: open 0.70, fold 0.15, return 0.10; pitch 1.23 us |
 | + set 3, merge core, pending list | 852.0 | 823.0 | 158 / 163 us | 23 / 22 % | open 0.78, idle polling 0.67 (contexts freed late); pitch 1.67 us |
-| + set 3, merge core, arrival ring (**kept**) | **1600.7 (+29 %)** | **1372.4 (+20.5 %)** | 84 / 98 us | 43 / 37 % | ~1.1 us: open 0.81, no fold, no return, no ticket; pitch 0.93 us (median), 1.19 (mean) |
+| + set 3, merge core, arrival ring, polling | 1600.7 (+29 %) | 1372.4 (+20.5 %) | 84 / 98 us | 43 / 37 % | ~1.1 us: open 0.81, no fold, no return, no ticket; pitch 0.93 us (median), 1.19 (mean) |
+| + set 3, merge core, arrival ring, sleeping between job completions (**kept**, `mc_sleep=1`) | **1605.8 (+29 %)** | **1393.1 (+22 %)** | 84 / 96 us | | open 0.79, idle polling 0.12; pitch 0.95 us (median) |
 
-With the kept form the partial return follows the job's last back GEMM by 0.06-0.08 us on every cluster, a job is taken 1.5-1.8 us
+Sleeping instead of polling (the merge core waits on the scoreboard for the next job's last back GEMM and folds between
+wake-ups) changes nothing measurable (+0.3 / +1.5 %), so the instruction-fetch load of a spinning core is not what hurt; it is
+kept as the quieter form. With the ring form the partial return follows the job's last back GEMM by 0.06-0.08 us on every cluster, a job is taken 1.5-1.8 us
 before its open again, core 0 is inside a marked step 74 % of the window (its open grew 0.70 -> 0.81 us: the lock and the shared
 instruction memory), the merge core spends 64 x 0.20 us folding and 64 x 0.15 us returning (26 % of the window), the gather
 engine is busy 55-60 % and the RedMule 30-32 % (46-52 and 25 % before). Core 0 is still the pacing resource at 1.19 us per job,

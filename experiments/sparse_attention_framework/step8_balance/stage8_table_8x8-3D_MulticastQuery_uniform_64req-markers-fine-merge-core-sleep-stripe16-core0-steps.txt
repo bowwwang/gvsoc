@@ -1,0 +1,90 @@
+64 clusters, 4080 jobs; job pitch (start to next start) median 0.95 us; core 0 inside a marked step 70 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              0.785   1.00   0.649  open: the whole set-up of a job on core 0 (coarse envelope)
+bookkeeping                0.368   4.21   0.072  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+wait for a job (poll)      0.118   0.71   0.088  owner role idle: no header to take / no job to open; serving the requester role
+scoreboard wait            0.116   0.20   0.207  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+enqueue V^T.P^T            0.069   1.11   0.060  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.057   1.11   0.049  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+send                       0.052   0.02   3.346  requester role: send the query's headers to its owners
+reset context              0.043   1.00   0.038  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+enqueue V^T                0.041   1.11   0.036  open, per batch: enqueue the transpose of the batch's V rows
+issue K rows               0.029   1.11   0.025  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.028   1.11   0.023  open, per batch: write the gather descriptor for the batch's V rows
+pull Q                     0.017   1.00   0.015  take: start the DMA that copies the query vector (2 KiB) from the requester
+publish batch              0.017   1.11   0.015  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+pull list                  0.016   1.00   0.014  take: start the DMA that copies the job's position list from the requester
+merge                      0.006   0.02   0.236  requester role: final merge of a query
+end: engine drain          0.001   0.03   0.021  
+end: barrier               0.000   0.02   0.004  
+end: dma wait-all          0.000   0.02   0.004  
+
+cluster 40, job 30: 1051.05 .. 1052.71 us (next job starts 1052.11)
+   -1.711 + 1.664  owner job (core 0)   job 28
+   -0.905 + 1.495  owner job (core 0)   job 29
+   -0.228 + 0.176  iDMA gather          V rows (44) job 29 b0
+   -0.206 + 0.159  RedMule              back V^T.P^T job 28 b0 [128x80x8]
+   -0.099 + 0.014  owner job (core 0)   pull list job 31
+   -0.089 + 0.349  iDMA2 c2c            pull list
+   -0.085 + 0.015  owner job (core 0)   pull Q job 31
+   -0.075 + 0.404  iDMA2 c2c            pull Q
+   -0.052 + 0.176  transpose            V^T job 29 b0
+   -0.046 + 0.193  RedMule              front K.Q^T job 29 b0 [44x128x8]
+    0.000 + 1.663  owner job (core 0)   job 30
+    0.000 + 0.667  owner job (core 0)   open next job b30
+    0.000 + 0.053  owner job (core 0)   bookkeeping
+    0.019 + 0.978  iDMA2 c2c            partial O^T
+    0.045 + 0.965  iDMA2 c2c            partial head
+    0.053 + 0.038  owner job (core 0)   reset context job 30
+    0.091 + 0.195  owner job (core 0)   bookkeeping
+    0.098 + 0.917  iDMA2 c2c            write 4 B
+    0.286 + 0.034  owner job (core 0)   issue K rows job 14 b0
+    0.309 + 0.511  iDMA gather          K rows (84) job 30 b0
+    0.320 + 0.027  owner job (core 0)   issue V rows job 14 b0
+    0.342 + 0.478  iDMA gather queue 1  queued job 30 b0
+    0.347 + 0.048  owner job (core 0)   bookkeeping
+    0.395 + 0.049  owner job (core 0)   enqueue K.Q^T job 14 b0
+    0.448 + 0.034  owner job (core 0)   enqueue V^T job 14 b0
+    0.486 + 0.056  owner job (core 0)   enqueue V^T.P^T job 14 b0
+    0.488 + 0.102  RedMule              back V^T.P^T job 29 b0 [128x44x8]
+    0.549 + 0.013  owner job (core 0)   publish batch job 14 b0
+    0.562 + 0.105  owner job (core 0)   bookkeeping
+    0.659 + 0.449  iDMA2 c2c            partial O^T
+    0.685 + 0.427  iDMA2 c2c            partial head
+    0.739 + 0.383  iDMA2 c2c            write 4 B
+    0.820 + 0.464  iDMA gather          V rows (84) job 30 b0
+    0.820 + 0.200  RedMule              front K.Q^T job 30 b0 [84x128x8]
+    0.838 + 0.014  owner job (core 0)   pull list job 32
+    0.848 + 0.518  iDMA2 c2c            pull list
+    0.852 + 0.015  owner job (core 0)   pull Q job 32
+    0.862 + 0.555  iDMA2 c2c            pull Q
+    0.950 + 0.014  owner job (core 0)   pull list job 33
+    0.960 + 0.598  iDMA2 c2c            pull list
+    0.964 + 0.015  owner job (core 0)   pull Q job 33
+    0.974 + 0.679  iDMA2 c2c            pull Q
+    1.056 + 1.149  owner job (core 0)   job 31
+    1.056 + 0.632  owner job (core 0)   open next job b31
+    1.056 + 0.056  owner job (core 0)   bookkeeping
+    1.112 + 0.054  owner job (core 0)   reset context job 31
+    1.166 + 0.178  owner job (core 0)   bookkeeping
+    1.284 + 0.214  transpose            V^T job 30 b0
+    1.344 + 0.023  owner job (core 0)   issue K rows job 15 b0
+    1.362 + 0.185  iDMA gather          K rows (20) job 31 b0
+    1.367 + 0.023  owner job (core 0)   issue V rows job 15 b0
+    1.384 + 0.163  iDMA gather queue 1  queued job 31 b0
+    1.390 + 0.032  owner job (core 0)   bookkeeping
+    1.422 + 0.046  owner job (core 0)   enqueue K.Q^T job 15 b0
+    1.472 + 0.034  owner job (core 0)   enqueue V^T job 15 b0
+    1.498 + 0.165  RedMule              back V^T.P^T job 30 b0 [128x84x8]
+    1.510 + 0.056  owner job (core 0)   enqueue V^T.P^T job 15 b0
+    1.547 + 0.118  iDMA gather          V rows (20) job 31 b0
+    1.573 + 0.013  owner job (core 0)   publish batch job 15 b0
+    1.586 + 0.102  owner job (core 0)   bookkeeping
+    1.664 + 0.158  RedMule              front K.Q^T job 31 b0 [20x128x8]
+    1.665 + 0.151  transpose            V^T job 31 b0
+    1.728 + 0.358  iDMA2 c2c            partial O^T
+    1.754 + 0.359  iDMA2 c2c            partial head
+    1.809 + 0.322  iDMA2 c2c            write 4 B
+    1.844 + 2.325  owner job (core 0)   job 32
+    1.844 + 0.970  owner job (core 0)   open next job b32
+    1.844 + 0.062  owner job (core 0)   bookkeeping
