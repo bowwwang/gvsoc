@@ -1371,3 +1371,21 @@ its even and odd requesters select nearly the same entries (7 % distinct), so th
 the same length and stay in phase; the uniform list's jobs differ in size and the members drift. What is missing is a per-job
 coordination of the pair (core 0 reading which channel the partner is on before opening a job and issuing the other half's
 batches first), or an inbound port wide enough for two streams (the hardware fix).
+
+**The 8x8 with 1024-bit links and tile ports** (stage `step8_group_8x8_link1024`, 64 requesters, 16-token blocks, the kept
+step-8 software; heatmap `stage8_heatmap_8x8-3D_MulticastQuery_uniform-convoy_64req-link512-vs-link1024.png`, six panels:
+the three points at 512-bit links against the same at 1024-bit; path split over clusters 0, 1, 26, 27, 36, 37):
+
+| 8x8, 64 req | rate 512-bit -> 1024-bit | window | request's way to the channel (0 / 1 hop) | inside | data's way back | channels while active (mean / max) | chip over the window | act/entry | requester-view latency | channel queue |
+|---|---|---|---|---|---|---|---|---|---|---|
+| no groups, uniform | 1587 -> **1661** (+5 %) | 85 -> 81 us | 408 -> 173 ns | 46 | 38 | 54 / 66 -> 56 / 66 % | 43 -> 45 % | 0.486 -> 0.483 | 408 -> 302 ns | 13 -> 28 |
+| pairs, uniform | 1842 -> **2381** (+29 %) | 73 -> 56 us | 941 / 952 -> 312 / 323 (p90 ~810) | 60 | 38 / 41 | 61 / 67 -> **80 / 89 %** | 50 -> 65 % | 0.552 -> 0.507 | 947 -> 446 | 13 -> 41 |
+| pairs, convoy | 1471 -> **1797** (+22 %) | 91 -> 75 us | 332 / 340 (p90 ~835) | 48-52 | 48 / 53 (p90 ~570) | 62 / 74 -> **76 / 93 %** | 40 -> 49 % | 0.321 -> 0.254 | 1048 -> 638 | 8 -> 26 |
+
+The 8x8 answer is the 4x4's: the engine's ~43 GB/s ceiling with groups was the tile's 64 B/cycle inbound port carrying two
+response streams. With the port and links twice as wide the pairs' request path falls from ~950 to ~320 ns, the data's way back
+is the bare 40-50 ns again, and the channels are 80 % used while active on the uniform list (89 % at the busiest), 76 % on the
+convoy list. Without groups the wide port changes little (+5 %): there every engine reads one stream, and core 0's work per job
+paces the chip. The chip-level use over the whole window with pairs is now 65 % (uniform) and 49 % (convoy); what remains is the
+window's ramp (channels active 70-85 % of the window), the convoy list's uneven jobs and, for the hardware, the question of
+whether a 1024-bit tile port or a second inbound port is the cheaper way to give an owner two streams.
