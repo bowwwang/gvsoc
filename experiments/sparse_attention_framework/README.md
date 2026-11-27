@@ -1400,3 +1400,13 @@ Cheaper forms, to be modelled only after a plan: a second inbound lane at the ti
 lanes, the two streams landing on two engines), a direct path from the tile's own channel into the cluster that bypasses the
 router (natural in a memory-on-logic stack; the router then carries remote traffic only), or the software time-separation (the
 channel order with a per-job coordination of the pair).
+
+Schematic (user's request 13:05): `step8_balance/stage8_schematic_8x8-3D_MulticastQuery_uniform_64req-tile-inbound-lane.png` (`experiments/common/plot_saf_step8_port_schematic.py`): one owner
+pair drawn three times, today (both response streams enter a cluster through the tile's one inbound lane: router local output,
+network interface, the engine's data port, one 512-bit beat per cycle), proposal 1 (a direct local port from the tile's own channel
+into the cluster, bypassing the router; the lane carries the partner's stream only), proposal 2 (a second inbound lane: router
+local output and interface at two beats per cycle, each stream on its own lane and engine); below, the software way (the channel
+order inside a pair) as a timeline, in step and drifted, with the 4x4 numbers; and why one lane is not enough (a 96-row burst
+is 427 ns at the channel's rate, two overlapping ones need 768 ns through a 64 GB/s lane). Both hardware forms need the two
+streams to land on two engines (one 512-bit data port each). The channel order on the 8x8 (stage `step8_group_8x8_order`,
+64 requesters, 512-bit links) is running against pairs in position order (1842 / 1471 GB/s).

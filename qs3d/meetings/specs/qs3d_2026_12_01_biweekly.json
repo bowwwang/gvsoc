@@ -598,6 +598,11 @@
    "left_width": 4.8
   },
   {
+   "title": "Status: where the owner-pairs loss sits (the tile's inbound lane) and the three ways out",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_schematic_8x8-3D_MulticastQuery_uniform_64req-tile-inbound-lane.png",
+   "caption": "One owner pair: today both response streams enter a cluster through one 512-bit lane; proposal 1 a direct local port from the tile's own channel; proposal 2 a second inbound lane; below, the software channel order and why it drifts. The 1024-bit probe widened the whole NoC and is only an upper bound"
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
