@@ -28,7 +28,7 @@
     "Step 6 close-out: the model's write path, the corrected B baseline, the 'hangs' that were a report phase",
     "Dataflow A vs B on the 4x4, uniform selection: NoC load, channel utilisation, throughput",
     "Step 7 on the 4x4: incremental merge, arrival ring, run-ahead, pull protocol, early take, take first",
-    "Core 0's two roles; the closed-batch metric; step 8: striping granularity (uniform +14 %, convoy 2.0x)",
+    "Core 0's two roles; the closed-batch metric; step 8: striping granularity, core 0's per-job work cut, owner pairs, the tile's inbound port (1024-bit links)",
     "Where we stand against the literature"
    ],
    "**Timeline**",
@@ -569,6 +569,35 @@
    "left_width": 4.8
   },
   {
+   "title": "Result: the pairs loss is the tile's inbound port — 1024-bit links: the 8x8 pairs +29 % (uniform), +22 % (convoy)",
+   "left": [
+    {
+     "heading": "Debugged on the 4x4 (pairs −10 %): where a gathered row spends its time"
+    },
+    {
+     "bullets": [
+      "per row, the engine's slot trace matched with the DRAM recorder: request's way to the channel 1075 ns (unchanged), inside the channel 41 ns (unchanged, no priority), **data's way back 39 → 232 ns**, local and remote rows alike",
+      "cause: every row, local too, enters the cluster through the tile's one 64 B/cycle port; with pairs that port merges two response streams, each a full-rate burst, and one waits. A physical sizing constraint, reproduced by the model",
+      "the user's channel order inside a pair (member 0 reads its channel first, member 1 the partner's) removes the collisions (232 → 42 ns) but the members drift out of step (same channel 29 % of the time on the uniform list): uniform 607 → 561, convoy 558 → 618 GB/s; needs a per-job coordination to be worth it"
+     ]
+    },
+    {
+     "heading": "1024-bit links and tile ports (variant knob, hardware probe)"
+    },
+    {
+     "bullets": [
+      "4x4: data's way back 40 ns again, pairs **607 → 740 GB/s**, above no groups (675 → 715); channels 91-92 % while active",
+      "8x8, 64 requesters: no groups 1587 → 1661 (+5 %: core 0 paces there), pairs uniform **1842 → 2381** (+29 %), pairs convoy **1471 → 1797** (+22 %); channels 80 % / 76 % used while active, chip at 65 % / 49 % over the window; since the start of step 8: uniform 1241 → 2381 (1.92x)"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_uniform_64req-owner-pairs-link512-vs-link1024.png",
+    "caption": "Per-channel used/available (0..100 %): whole window (top), while active (bottom); 512-bit links (left) vs 1024-bit (right)"
+   },
+   "left_width": 4.8
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
@@ -597,7 +626,7 @@
    "title": "Next step",
    "bullets": [
     "**Striping granularity as the default** (16-token blocks), then lever 2: the job split for the heaviest owners (I6) on the 4x4",
-    "**Core 0 off the critical path** (sets 1-3 and owner pairs, all passing): the 8x8 at 64 requesters reads at 50 % of its channel bandwidth, 1241 → 1842 GB/s on the uniform point. Next walls: the gather engine's throughput on remote rows (outstanding bursts per engine, or the second gather queue for the remote half) and the convoy list's per-owner imbalance (lever 2 job split, hot-block duplication); then I7 / I0b decisions",
+    "**Core 0 off the critical path** (sets 1-3 and owner pairs, all passing): the 8x8 at 64 requesters reads 1241 → 1842 GB/s on the uniform point with 512-bit links, **2381 with 1024-bit links and tile ports** (chip at 65 % of its channel bandwidth). Next walls and decisions: the tile's inbound port as a hardware sizing lever (a 1024-bit port or a second inbound port for an owner's two streams), a per-job coordination of the pair's channel order (software), the convoy list's per-owner imbalance (lever 2 job split, hot-block duplication); then I7 / I0b decisions",
     "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order)",
     "Then step 6 phases 2 and 3 on the corrected baseline"
    ]
@@ -656,6 +685,11 @@
    "title": "Backup: the same job measured — job 30 on cluster 40 (uniform, 64 requesters, fine markers)",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-fine-merge-core-sleep-one-job.png",
    "caption": "Taken at 0, opened at 1.95 us, its rows read 2.2-3.2 us, matrix commands and softmax 2.8-3.6 us, returned by the merge core at 3.65 us; the lanes in between belong to the neighbouring jobs (pale)"
+  },
+  {
+   "title": "Backup: 8x8, 64 requesters, per-channel use, 512- vs 1024-bit links (six points)",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_uniform-convoy_64req-link512-vs-link1024.png",
+   "caption": "Top: used / available over the whole window; bottom: while the channel is active. Rates over the chip window in the panel titles. All six points pass the reference check"
   }
  ]
 }
