@@ -1309,3 +1309,30 @@ whose selections are long runs already, they do not rise (0.335 -> 0.321) and pa
 50 %, so the extra activations are not yet what caps the rate, but they eat margin and grow with the group size: a second
 reason to keep pairs. Untested software remedies if the locality is wanted back: 32-token blocks with pairs (longer runs per
 channel while the per-owner balance still averages over two channels), or the two owners of a pair taking turns on each channel.
+
+**The pairs loss debugged on the 4x4 (user's request 2026-11-27 12:00; stage `step8_group_4x4_debug`; tool
+`experiments/common/row_path_split.py`, which matches every row of the engine's slot trace with its transaction in the DRAM
+recorder and splits its life in three: the request's way to the channel, inside the channel, the data's way back).** First the
+engines: on the 4x4 an engine keeps 6 descriptors in flight and streams each 96-row descriptor at 53 GB/s; on the 8x8 with pairs
+it keeps 3.3 in flight, is busy 87 % of its span and streams at 43 GB/s, with quads 9.5 in flight, 98 % busy, 37 GB/s: the
+engines are not starved of work with groups, they get their rows back more slowly. Where, per row (medians; the 90th percentile in
+brackets), 4x4 uniform at 16 requesters:
+
+| 4x4, kept kernel | hops | engine -> channel | inside the channel | channel -> engine | rate | activations per entry | rows skew |
+|---|---|---|---|---|---|---|---|
+| no groups, 16-token blocks | 0 | 1145 [1248] | 43 [54] | 39 [168] | 674.8 | 0.575 | |
+| pairs, 16-token blocks | 0 / 1 | 1075 / 1073 | 41 / 40 | **232 / 233** [449] | 606.9 | 0.649 | 1.07 |
+| pairs, 32-token blocks | 0 / 1 | 1125 / 1121 | 40 / 40 | 173 / 179 | 583.9 | 0.635 | 1.04 |
+| pairs, 64-token blocks | 0 / 1 | 1261 / 1269 | 41 / 41 | 138 / 140 | 530.3 | 0.698 | 1.14 |
+
+Reading. The request's way to the channel (about 1.1 us on the loaded 4x4: the engine's 256 slots queue behind the tile's
+interface, as on the 8x8) and the channel itself (40 ns) are the same with and without pairs, and local and remote rows are
+identical to the nanosecond at every stage: the hop costs nothing. What pairs change is the data's way back from the channel into
+the engine, 39 -> 232 ns per row, equally for local and remote rows: each engine now receives two response streams, its own
+channel's through the loopback and the partner's over the link, merged into its one inbound port, and the reorder buffer holds the
+interleaved rows 90 ns longer. On the 4x4 the channels are the wall, so this return-path queue (and the +13 % activations of two
+interleaved streams at the controller) costs the 10 %. Coarser blocks do not buy the locality back: 32- and 64-token blocks leave
+the activations at 0.635 / 0.698 (a selected group of neighbouring tokens already spans several DRAM rows at 16-token blocks,
+so longer blocks add no row hits) and cost balance (skew 1.04 / 1.14) and rate (584 / 530). Two hardware-side probes follow
+(stage `step8_group_4x4_noc`): out-of-order retirement of the reorder buffer (variant o1) and a 1024-bit mesh port (variant lw1024),
+each with and without pairs.
