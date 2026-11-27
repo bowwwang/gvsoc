@@ -1422,3 +1422,34 @@ The same sign as on the 4x4, smaller: with 32 jobs per member the phase is lost 
 pair sit on the same channel 46-48 % of the time, chance level, so the order neither separates the streams (the data's way
 back 117-361 ns, collisions still there) nor costs much. The arrangement needs the per-job coordination to do anything on the
 loaded chip; without it, position order stays the kept setting. Both points pass the reference check.
+
+**The user's buffer hypothesis (14:10): deeper buffers in front of the tile's inbound lane.** What the model has (read from the
+code): the network interface holds one response beat and stalls the router's local output when the cluster cannot take it
+(`floonoc_network_interface_v2.cpp:517`); the engine accepts every beat (its landing slot was reserved at issue). The buffers
+are the router's five input FIFOs, one per input port (`router_input_queue_size` = 2, the sender stalled above 2, so 3 flits
+of 64 B): the tile's own channel comes back through the local input FIFO (loopback), the partner's through the west or east
+one. On the sending side the owning tile's interface queues the channel's data without limit (`enqueue_router_rsp`, a plain
+std::queue; `wide_response` always accepts), so in the model the channel never waits for the NoC; the real chimney has finite
+buffers, so the model is optimistic there. Probe (stage `step8_group_4x4_fifo`, harness knob `fifo`): pairs on the 4x4, 16-token
+blocks, 512-bit links, router input FIFOs of 8 and 64 flits (heatmap `step8_balance/stage8_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-owner-pairs-router-fifo2-8-64.png`, six panels):
+
+| 4x4, 16 req, pairs | rate | request's way (0 / 1 hop) | data's way back (0 / 1 hop) | reorder hold | slots full | act/entry | channels while active (mean / max) | chip over the window |
+|---|---|---|---|---|---|---|---|---|
+| uniform, FIFO 2 (kept) | 606.9 | 1075 ns | 232 / 233 ns | 93 ns | 60 % | 0.649 | 74 / 77 % | 66 % |
+| uniform, FIFO 8 | 624.3 (+3 %) | 1053 / 1062 | 175 / 177 | 86 | 58 % | 0.643 | 77 / 80 % | 68 % |
+| uniform, FIFO 64 | **657.0** (+8 %) | 1047 / 1086 | 103 / 114 | 82 | 57 % | 0.641 | 79 / 82 % | 71 % |
+| convoy, FIFO 2 (kept) | 557.5 | | | 117 | 60 % | 0.416 | 74 / 79 % | 61 % |
+| convoy, FIFO 8 | 588.1 (+5 %) | 938 / 946 | 309 / 315 | | | 0.437 | 77 / 82 % | 64 % |
+| convoy, FIFO 64 | **612.3** (+10 %) | 942 / 991 | 180 / 193 | 102 | 56 % | 0.466 | 79 / 86 % | 66 % |
+| (no groups, FIFO 2) | 674.8 / 614.4 | 1145 | 39 | 0 | 64 / 65 % | 0.575 / 0.547 | 84 % | |
+
+The prediction "a deeper FIFO changes nothing, the lane drains at the same rate" was wrong: 64-flit FIFOs recover most of the
+pairs loss on the 4x4 (uniform within 3 % of no groups, convoy level with it). The mechanism is not the lane's rate but the
+coupling of the two streams in one line: the owning tile's interface queue and the wide router's local input FIFO hold the
+flits for the local output (the loopback, congested) and for the partner (east or west) in one FIFO, so when the head waits for
+the shared local output the partner-bound flits behind it wait too (head-of-line blocking), and the partner's lane idles. A
+3-flit FIFO passes that stall upstream almost at once; 64 flits absorb a burst's worth. The user's channel-side idea (strict order
+only per requester, 14:30) names the same mechanism one step too early: the channel itself is never blocked in the model, the
+order is enforced in the interface's single injection queue and the router's input FIFO. Probes queued: virtual output queues
+at the router (modes 1 and 2, stage `step8_group_4x4_voq`: if head-of-line blocking is the mechanism, mode 1 recovers the gain
+with no extra buffer), and 64-flit FIFOs on the 8x8 (stage `step8_group_8x8_fifo`).
