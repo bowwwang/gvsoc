@@ -1442,6 +1442,10 @@ blocks, 512-bit links, router input FIFOs of 8 and 64 flits (heatmap `step8_bala
 | convoy, FIFO 8 | 588.1 (+5 %) | 938 / 946 | 309 / 315 | | | 0.437 | 77 / 82 % | 64 % |
 | convoy, FIFO 64 | **612.3** (+10 %) | 942 / 991 | 180 / 193 | 102 | 56 % | 0.466 | 79 / 86 % | 66 % |
 | (no groups, FIFO 2) | 674.8 / 614.4 | 1145 | 39 | 0 | 64 / 65 % | 0.575 / 0.547 | 84 % | |
+| uniform, VOQ shared (3 flits, per output) | 621.7 (+2 %) | 1055 / 1060 | 209 / 207 | 90 | 58 % | 0.647 | 75 / 79 % | 68 % |
+| uniform, VOQ large (8 per output) | 639.5 (+5 %) | 1049 / 1072 | 118 / 108 | 97 | 56 % | 0.657 | 78 / 81 % | 69 % |
+| convoy, VOQ shared | 567.2 (+2 %) | | | | | 0.430 | 75 / 80 % | 62 % |
+| convoy, VOQ large | 603.1 (+8 %) | 928 / 938 | 246 / 213 | 114 | 56 % | 0.443 | 79 / 85 % | 65 % |
 
 The prediction "a deeper FIFO changes nothing, the lane drains at the same rate" was wrong: 64-flit FIFOs recover most of the
 pairs loss on the 4x4 (uniform within 3 % of no groups, convoy level with it). The mechanism is not the lane's rate but the
@@ -1450,6 +1454,9 @@ flits for the local output (the loopback, congested) and for the partner (east o
 the shared local output the partner-bound flits behind it wait too (head-of-line blocking), and the partner's lane idles. A
 3-flit FIFO passes that stall upstream almost at once; 64 flits absorb a burst's worth. The user's channel-side idea (strict order
 only per requester, 14:30) names the same mechanism one step too early: the channel itself is never blocked in the model, the
-order is enforced in the interface's single injection queue and the router's input FIFO. Probes queued: virtual output queues
-at the router (modes 1 and 2, stage `step8_group_4x4_voq`: if head-of-line blocking is the mechanism, mode 1 recovers the gain
-with no extra buffer), and 64-flit FIFOs on the 8x8 (stage `step8_group_8x8_fifo`).
+order is enforced in the interface's single injection queue and the router's input FIFO. Virtual output queues at the router inputs (stage
+`step8_group_4x4_voq`, heatmap `step8_balance/stage8_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-owner-pairs-router-voq-shared-large.png`): with the kept 3-flit capacity split per output (mode 1) the gain is a
+quarter of the 64-flit FIFO's (uniform +2 %, convoy +2 %); with 8 flits per output (mode 2, up to 40 per input) it is most of
+it (+5 % / +8 %). So the per-destination order is part of the answer and the capacity that absorbs a burst's overlap is the
+larger part: the interface's injection queue is still one line and stalls as a whole when the router input is full. The 64-flit
+FIFOs on the 8x8 (stage `step8_group_8x8_fifo`) are running.
