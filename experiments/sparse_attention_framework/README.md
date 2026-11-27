@@ -1296,3 +1296,16 @@ DRAM scheduler (in-channel p90 48 -> 80 ns). The hottest mesh link carries 19 GB
 or landing side: the DMA engine's per-row cost and the TCDM bank traffic it shares with the RedMule, the transposer and the
 softmax cores. That is the next thing to measure if the gather engine is to be the lever; it is a hardware question, not a
 dataflow one. The owner-pairs result stands as measured.
+
+What the 43 GB/s is, and the locality cost of two streams per channel (user's questions, 2026-11-27 11:30). The 43 GB/s is the
+gather engine's delivery rate while active (bytes landed per owner over its gather track's busy time; the per-descriptor slices
+run at 42-45), not a channel figure: a channel gives 24.7 GB/s averaged over the window without groups and 28.7 with pairs (43 ->
+50 % of its 57.6 GB/s bus peak; 54 -> 61 % while active). The user's locality hypothesis holds and is measurable: DRAM row
+activations per gathered entry 0.486 (no groups) -> 0.552 (pairs, +14 %) -> 0.649 (quads, +34 %) on the uniform list, because a
+channel now sees two owners' jobs for different queries interleaved instead of one job's neighbouring tokens in position order;
+with 128 outstanding per interface the controller reorders more and the activations fall back to 0.509. Cross-checks: on the 4x4,
+where the channels are the wall, pairs raise the activations 0.575 -> 0.649 (+13 %) and the rate falls 10 %; on the convoy list,
+whose selections are long runs already, they do not rise (0.335 -> 0.321) and pairs still gain. On the 8x8 the channels sit at
+50 %, so the extra activations are not yet what caps the rate, but they eat margin and grow with the group size: a second
+reason to keep pairs. Untested software remedies if the locality is wanted back: 32-token blocks with pairs (longer runs per
+channel while the per-owner balance still averages over two channels), or the two owners of a pair taking turns on each channel.
