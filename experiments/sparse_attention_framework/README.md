@@ -1408,5 +1408,17 @@ into the cluster, bypassing the router; the lane carries the partner's stream on
 local output and interface at two beats per cycle, each stream on its own lane and engine); below, the software way (the channel
 order inside a pair) as a timeline, in step and drifted, with the 4x4 numbers; and why one lane is not enough (a 96-row burst
 is 427 ns at the channel's rate, two overlapping ones need 768 ns through a 64 GB/s lane). Both hardware forms need the two
-streams to land on two engines (one 512-bit data port each). The channel order on the 8x8 (stage `step8_group_8x8_order`,
-64 requesters, 512-bit links) is running against pairs in position order (1842 / 1471 GB/s).
+streams to land on two engines (one 512-bit data port each). The channel order on the 8x8 (stage `step8_group_8x8_order`, 64 requesters, 512-bit links, 14:00; heatmap
+`stage8_heatmap_8x8-3D_MulticastQuery_uniform-convoy_64req-owner-pairs-position-order-vs-channel-order.png`, four panels):
+
+| 8x8, 64 req, pairs | rate | window | both engines of a pair on the same channel | request's way (0 / 1 hop) | data's way back (0 / 1 hop) | act/entry | channels while active (mean / max) | chip over the window |
+|---|---|---|---|---|---|---|---|---|
+| uniform, position order | 1842 | 73 us | (alternating every block) | 941 / 952 ns | (in the 941) | 0.552 | 61 / 67 % | 50 % |
+| uniform, channel order | **1745** (-5 %) | 77 | **48 %** of the busy 1-us bins | 696 / 1078 | 117 / 128 | 0.577 | 59 / 65 % | 47 % |
+| convoy, position order | 1471 | 91 | (alternating) | | | 0.321 | 62 / 74 % | 40 % |
+| convoy, channel order | **1528** (+4 %) | 88 | **46 %** | 452 / 408 | 148 / 361 | 0.350 | 63 / 76 % | 41 % |
+
+The same sign as on the 4x4, smaller: with 32 jobs per member the phase is lost within the first jobs and the two engines of a
+pair sit on the same channel 46-48 % of the time, chance level, so the order neither separates the streams (the data's way
+back 117-361 ns, collisions still there) nor costs much. The arrangement needs the per-job coordination to do anything on the
+loaded chip; without it, position order stays the kept setting. Both points pass the reference check.

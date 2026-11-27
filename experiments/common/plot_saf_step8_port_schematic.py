@@ -123,9 +123,10 @@ def software(ax):
     ax.text(X, 3.35, 'in step: each engine receives one stream at a time,\nboth channels at full rate', fontsize=5.2, color=GREEN, va='center')
     ax.text(D, 3.35, 'drifted (unequal jobs): both channels serve\none engine; its lane saturates, the other waits', fontsize=5.2, color=RED, va='center')
     ax.text(X + 4.2, 1.05, 'time (jobs of about 1 us)', ha='center', fontsize=5.0, color=GREY)
-    ax.text(0.05, 0.6, textwrap.fill('Measured on the 4x4 (16 requesters): the data\'s way back 232 -> 42 ns (the collisions are gone), but the two engines '
-                                     'of a pair are on the same channel 29 % of the time on the uniform list and 10 % on the convoy list: uniform 607 -> 561 GB/s, '
-                                     'convoy 558 -> 618 (the no-groups level). Needs a per-job coordination of the pair, or one of the two ports above.', 150),
+    ax.text(0.05, 0.75, textwrap.fill('Measured. 4x4, 16 requesters: the data\'s way back 232 -> 42 ns (the collisions are gone), but the two engines of a pair '
+                                      'are on the same channel 29 % of the time on the uniform list and 10 % on the convoy list: uniform 607 -> 561 GB/s, convoy '
+                                      '558 -> 618 (the no-groups level). 8x8, 64 requesters, 32 jobs per member: the phase is lost (same channel 46-48 % of the '
+                                      'time, chance level), uniform 1842 -> 1745, convoy 1471 -> 1528. Needs a per-job coordination of the pair, or one of the two ports above.', 150),
             fontsize=5.0, color=INK, va='top', linespacing=1.2)
 
 
