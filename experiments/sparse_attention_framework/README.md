@@ -1265,3 +1265,34 @@ the start of step 8 on this point, 1.48x; convoy 1139 -> 1471, 1.29x). Pairs are
 three times the mesh traffic. The next wall is the gather engine's throughput on remote rows (a hardware parameter, the
 outstanding bursts per engine, or the second gather queue for the remote half), and for the convoy list the per-owner imbalance
 (1.56), which lever 2, the job split, or hot-block duplication would address.
+
+**Why a remote row looked 0.5-1 us slower (user's question 2026-11-27; stages `step8_group_8x8_single`, `step8_group_8x8_ni128`;
+tools `latency_by_owner.py` (per-row latency by hop distance from the engine's slot trace) and `experiments/common/dram_channel_latency.py`
+(per-transaction latency inside the channel from the DRAM recorder databases, to run before the by-products are cleaned)).**
+The hop is nearly free and the channel has no serving priority; the latency is a queue on the requesting side.
+
+| 8x8 uniform, 16-token blocks | rows at 0 hops | 1 hop | 2 hops | inside the channel (median) | rows in flight per cluster | rate |
+|---|---|---|---|---|---|---|
+| 1 requester, no groups | 291 ns | | | 38 ns | 12 | |
+| 1 requester, pairs | 376 | 380 | | 37 | 24 | |
+| 1 requester, quads | 491 | 530 | 556 | | 21 | |
+| 64 requesters, no groups | 408 | | | 42 | 43 | 1587 (rerun; 1606 first) |
+| 64 requesters, pairs | 941 | 952 | | 39 | 117 | 1842 |
+| 64 requesters, pairs, 128 outstanding per interface | 879 | 898 | | 46 (p90 80) | 108 | 1723 |
+| 64 requesters, no groups, 128 outstanding | 355 | | | | | 1590 |
+
+Reading. (1) The DRAM answers in ~40 ns; a row's 290 ns without load is the path through the model (the gather engine treats the
+3D window as external, so every row, local or remote, leaves through the tile's network interface, crosses the mesh router (a
+local access is a one-hop loopback through its own router), enters the owning tile's interface and reaches the channel through the
+cluster's wide arbiter). One hop adds 4-11 ns, two hops ~30 ns, in the single-requester runs and under full load alike (941 at 0
+hops against 952 at 1 hop in the pairs run). (2) Under load the per-row latency is the in-flight rows divided by the engine's
+throughput (Little's law): 43 rows at 25 GB/s = 0.44 us without groups, 117 rows at 29 GB/s = 1.0 us with pairs, because the
+engine issues two to four times longer descriptors while its throughput while busy stays ~43 GB/s; the channel's queue (13) and its
+latency are unchanged. (3) The interface's cap of 64 outstanding bursts is not the engine's ceiling: with 128 the per-row latency
+falls a little (947 -> 889 ns), the channel queues deepen (13 -> 22-26) and the rate does not rise (pairs 1842 -> 1723, no
+groups 1587 -> 1590): more rows in flight only buy more disorder in the reorder buffer (hold 90 -> 138 ns) and a busier
+DRAM scheduler (in-channel p90 48 -> 80 ns). The hottest mesh link carries 19 GB/s of 64 with pairs: the links are not it either.
+(4) What caps the gather engine at ~43 GB/s while busy on the loaded chip (it reached ~55 GB/s alone) is therefore on the engine
+or landing side: the DMA engine's per-row cost and the TCDM bank traffic it shares with the RedMule, the transposer and the
+softmax cores. That is the next thing to measure if the gather engine is to be the lever; it is a hardware question, not a
+dataflow one. The owner-pairs result stands as measured.
