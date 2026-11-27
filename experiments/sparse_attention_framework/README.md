@@ -1364,6 +1364,10 @@ convoy 557.5 -> **618.3** (level with no groups). The split explains both: the d
 longer than the engine's ~200 rows in flight mean one channel answers an engine at a time; the reorder hold 93 -> 11 ns), but
 the two members of a pair stay in phase only while their jobs are equal; after a few jobs of +-10 % size they drift, both
 engines want the same channel part of the time and the other idles (the request path 1075 -> 1275-1331 ns, p90 2.1 us; the
-channels 71 % while active). The convoy list has uneven jobs and no phase to lose, so it keeps the cure. What is missing is a
-per-job coordination of the pair (core 0 reading which channel the partner is on before opening a job and issuing the other
-half's batches first), or an inbound port wide enough for two streams (the hardware fix).
+channels 71 % while active). Measured from the engines' slot traces (scratch tool `pair_phase.py`: per 1-us bin the majority
+channel of each engine's issued rows): with the channel order the two engines of a pair are on the **same** channel in 29 %
+of the busy bins on the uniform list (10-45 % per pair) and 10 % on the convoy list. The convoy list keeps the cure because
+its even and odd requesters select nearly the same entries (7 % distinct), so the two members' jobs have the same rows and
+the same length and stay in phase; the uniform list's jobs differ in size and the members drift. What is missing is a per-job
+coordination of the pair (core 0 reading which channel the partner is on before opening a job and issuing the other half's
+batches first), or an inbound port wide enough for two streams (the hardware fix).
