@@ -1336,3 +1336,23 @@ the activations at 0.635 / 0.698 (a selected group of neighbouring tokens alread
 so longer blocks add no row hits) and cost balance (skew 1.04 / 1.14) and rate (584 / 530). Two hardware-side probes follow
 (stage `step8_group_4x4_noc`): out-of-order retirement of the reorder buffer (variant o1) and a 1024-bit mesh port (variant lw1024),
 each with and without pairs.
+
+Probe results (4x4, uniform, 16 requesters, 16-token blocks; the row's life per hop as above):
+
+| 4x4 | rate | engine -> channel | inside | channel -> engine (0 / 1 hop) | activations per entry | channel queue | while active |
+|---|---|---|---|---|---|---|---|
+| no groups, 512-bit links | 674.8 | 1145 | 43 | 39 | 0.575 | 23 | 84 % |
+| pairs, 512-bit links | 606.9 | 1075 | 41 | 232 / 233 | 0.649 | 19 | 74 % |
+| pairs, out-of-order retirement (o1) | 610.6 | | | | | 19.5 | (no groups: fails the reference check: the kernel relies on in-order landing) |
+| no groups, 1024-bit links | 715.0 | 998 | 91 | 39 | 0.572 | 88 | 92 % |
+| pairs, 1024-bit links | **740.2** | 1017 / 1035 | 62 | 38 / 40 | 0.587 | 57 | 91 % |
+
+The pairs loss on the 4x4 is the tile's 64 B/cycle inbound port: without groups an engine receives one response stream (its own
+channel's, through the loopback), which fits; with pairs it receives two, its own and the partner's over the link, each arriving
+in whole-descriptor bursts at the channel's rate, and when two bursts coincide one waits for the other (a 96-row burst is ~380 ns
+of port time; the return path's 90th percentile is 449 ns). With 1024-bit links and ports the return path is 38-40 ns again, local
+and remote alike, pairs beat no groups on the same chip (740 against 715), the channels saturate (queue 57-88, 91-92 % while
+active, 62-91 ns inside), and the activations per entry fall back to 0.587 because the controller now has deep queues to reorder
+in. It is a physical sizing constraint (one 64 B/cycle port cannot carry two 57.6 GB/s streams at once), and the model reproduces
+it as such; out-of-order retirement is not the cause and not usable with this kernel. The same probe on the 8x8 at 64 requesters
+(stage `step8_group_8x8_link1024`) tests whether the engine's ~43 GB/s ceiling with groups is the same port.
