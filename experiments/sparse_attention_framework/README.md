@@ -1356,3 +1356,14 @@ active, 62-91 ns inside), and the activations per entry fall back to 0.587 becau
 in. It is a physical sizing constraint (one 64 B/cycle port cannot carry two 57.6 GB/s streams at once), and the model reproduces
 it as such; out-of-order retirement is not the cause and not usable with this kernel. The same probe on the 8x8 at 64 requesters
 (stage `step8_group_8x8_link1024`) tests whether the engine's ~43 GB/s ceiling with groups is the same port.
+
+The channel order (user's idea 2026-11-27 12:15; harness knob `group_order=1`, stage `step8_group_4x4_order`): the job's rows
+channel by channel, member 0 of a pair reading channel 0 then 1 and member 1 the opposite (one job's 352 rows: 24 channel
+alternations in position order, two runs of 172 and 180 rows now). 4x4, pairs, 16-token blocks: uniform 606.9 -> 560.8 GB/s,
+convoy 557.5 -> **618.3** (level with no groups). The split explains both: the data's way back falls from 232 to 42-48 ns (runs
+longer than the engine's ~200 rows in flight mean one channel answers an engine at a time; the reorder hold 93 -> 11 ns), but
+the two members of a pair stay in phase only while their jobs are equal; after a few jobs of +-10 % size they drift, both
+engines want the same channel part of the time and the other idles (the request path 1075 -> 1275-1331 ns, p90 2.1 us; the
+channels 71 % while active). The convoy list has uneven jobs and no phase to lose, so it keeps the cure. What is missing is a
+per-job coordination of the pair (core 0 reading which channel the partner is on before opening a job and issuing the other
+half's batches first), or an inbound port wide enough for two streams (the hardware fix).
