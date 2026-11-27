@@ -603,7 +603,7 @@
    "caption": "One owner pair: today both response streams enter a cluster through one 512-bit lane; proposal 1 a direct local port from the tile's own channel; proposal 2 a second inbound lane; below, the software channel order and why it drifts. The 1024-bit probe widened the whole NoC and is only an upper bound"
   },
   {
-   "title": "Result: the user's buffer idea — 64-flit router input FIFOs give owner pairs +11 % (uniform), +6 % (convoy) on the 8x8",
+   "title": "Result: the user's buffer idea — 64-flit router FIFOs: owner pairs +11 % (uniform), +6 % (convoy) on the 8x8",
    "left": [
     {
      "heading": "What the model has (from the code)"
@@ -627,7 +627,7 @@
    ],
    "right": {
     "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_uniform_64req-owner-pairs-router-fifo2-vs-fifo64.png",
-    "caption": "8x8, uniform, 64 requesters, owner pairs: per-channel used/available (0..100 %), whole window (top) and while active (bottom); router input FIFOs of 2 (left) vs 64 flits (right)"
+    "caption": "Per-channel used/available (0..100 %): whole window (top), while active (bottom); router input FIFOs of 2 (left) vs 64 flits (right)"
    },
    "left_width": 4.8
   },
