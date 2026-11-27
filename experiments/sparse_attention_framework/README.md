@@ -1389,3 +1389,14 @@ convoy list. Without groups the wide port changes little (+5 %): there every eng
 paces the chip. The chip-level use over the whole window with pairs is now 65 % (uniform) and 49 % (convoy); what remains is the
 window's ramp (channels active 70-85 % of the window), the convoy list's uneven jobs and, for the hardware, the question of
 whether a 1024-bit tile port or a second inbound port is the cheaper way to give an owner two streams.
+
+What the 1024-bit probe is and is not (user's remark 2026-11-27 13:00: 1024-bit mesh links are too expensive; agreed): the
+model has one width knob for the whole wide NoC, so the probe widened every mesh link, the routers and the tile's network
+interface together (the cluster's internal wide path is not rate-limited by it). It is an upper bound for owner pairs, not a
+proposal. The mesh links are not what needed widening: the hottest link carried 19 GB/s of 64 (uniform pairs) and 21 (convoy
+pairs) at 512 bits, and local rows, which never cross a mesh link, were delayed as much as remote ones. The element that must
+take two streams is the tile's inbound path (the router's local output and the network interface into the cluster, 64 B/cycle).
+Cheaper forms, to be modelled only after a plan: a second inbound lane at the tile (two local router outputs / two interface
+lanes, the two streams landing on two engines), a direct path from the tile's own channel into the cluster that bypasses the
+router (natural in a memory-on-logic stack; the router then carries remote traffic only), or the software time-separation (the
+channel order with a per-job coordination of the pair).
