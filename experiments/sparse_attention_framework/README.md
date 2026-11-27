@@ -1459,4 +1459,19 @@ order is enforced in the interface's single injection queue and the router's inp
 quarter of the 64-flit FIFO's (uniform +2 %, convoy +2 %); with 8 flits per output (mode 2, up to 40 per input) it is most of
 it (+5 % / +8 %). So the per-destination order is part of the answer and the capacity that absorbs a burst's overlap is the
 larger part: the interface's injection queue is still one line and stalls as a whole when the router input is full. The 64-flit
-FIFOs on the 8x8 (stage `step8_group_8x8_fifo`) are running.
+FIFOs on the 8x8 (stage `step8_group_8x8_fifo`, 15:00; heatmap `step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_uniform-convoy_64req-owner-pairs-router-fifo2-vs-fifo64.png`, four panels):
+
+| 8x8, 64 req, pairs, 512-bit links | rate | window | request's way (0 / 1 hop) | data's way back | slots full | act/entry | requester-view latency | channels while active (mean / max) | chip over the window |
+|---|---|---|---|---|---|---|---|---|---|
+| uniform, FIFO 2 (kept) | 1842 | 73 us | 941 / 952 ns | (in the 941) | | 0.552 | 947 ns | 61 / 67 % | 50 % |
+| uniform, FIFO 64 | **2037** (+11 %) | 66 | 592 / 603 | 130 / 152 | 14 % | 0.559 | 803 | 68 / 74 % | 55 % |
+| convoy, FIFO 2 (kept) | 1471 | 91 | | | | 0.321 | 1048 | 62 / 74 % | 40 % |
+| convoy, FIFO 64 | **1565** (+6 %) | 86 | 590 / 671 | 174 / 189 | 39 % | 0.322 | 928 | 67 / 78 % | 42 % |
+| (uniform / convoy, 1024-bit NoC, upper bound) | 2381 / 1797 | 56 / 75 | 312 / 332 | 38 / 48 | | 0.507 / 0.254 | 446 / 638 | 80 / 76 % | 65 / 49 % |
+
+Verdict on the buffer: it is the cheapest lever found so far and worth about half of the two-stream-port upper bound on the
+loaded chip (uniform 1842 -> 2037 of 2381, convoy 1471 -> 1565 of 1797). Cost: 64 flits x 64 B = 4 KiB per router input port on
+the wide network; only the local port and the ports facing a pair's partner carry the two streams, so two ports per tile would
+do (8 KiB per tile, 512 KiB on the 8x8). With the buffer the pairs' request path falls from ~950 to ~600 ns and the engine's
+slots are full 14 % of the time instead of most of it, so the remaining gap to the upper bound is the lane's rate itself.
+Since the start of step 8 on this point: uniform 1241 -> 2037 (1.64x) with 512-bit links, 2381 (1.92x) with the wide NoC.

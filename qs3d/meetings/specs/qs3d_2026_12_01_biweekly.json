@@ -603,6 +603,35 @@
    "caption": "One owner pair: today both response streams enter a cluster through one 512-bit lane; proposal 1 a direct local port from the tile's own channel; proposal 2 a second inbound lane; below, the software channel order and why it drifts. The 1024-bit probe widened the whole NoC and is only an upper bound"
   },
   {
+   "title": "Result: the user's buffer idea — 64-flit router input FIFOs give owner pairs +11 % (uniform), +6 % (convoy) on the 8x8",
+   "left": [
+    {
+     "heading": "What the model has (from the code)"
+    },
+    {
+     "bullets": [
+      "the network interface holds one response beat and stalls the router when the cluster cannot take it; the FIFOs are the router's, one per input port, 3 flits (the own channel's loopback and the partner's stream in different FIFOs); the owning interface queues the channel's data without limit",
+      "the loss is not the lane's rate: the interface queue and the router's local input FIFO carry the loopback flits and the partner-bound flits in one line, so a stall of the shared local output blocks the partner's flits behind it (head-of-line); the partner's lane idles"
+     ]
+    },
+    {
+     "heading": "Measured, pairs, 16-token blocks, 512-bit links"
+    },
+    {
+     "bullets": [
+      "4x4: router FIFO 2 → 8 → 64 flits: uniform **607 → 624 → 657** (no groups 675), convoy **557 → 588 → 612** (= no groups); per-output queues at 3 flits recover a quarter of that (+2 %), 8 per output most (+5 / +8 %)",
+      "8x8, 64 requesters, FIFO 64: uniform **1842 → 2037** (+11 %), convoy **1471 → 1565** (+6 %); request path ~950 → ~600 ns, engine slots full 14 % instead of most of the time; about half of the wide-NoC upper bound (2381 / 1797)",
+      "cost: 4 KiB per router input port on the wide network, two ports per tile suffice (8 KiB per tile); the cheapest lever so far. Channel side: FR-FCFS controller, data released in arrival order, never blocked by the NoC in the model"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/step8_balance/stage8_heatmap_8x8-3D_MulticastQuery_uniform_64req-owner-pairs-router-fifo2-vs-fifo64.png",
+    "caption": "8x8, uniform, 64 requesters, owner pairs: per-channel used/available (0..100 %), whole window (top) and while active (bottom); router input FIFOs of 2 (left) vs 64 flits (right)"
+   },
+   "left_width": 4.8
+  },
+  {
    "title": "Status: where we stand against the literature (survey of 2026-11-23, KB note)",
    "left": [
     {
@@ -631,7 +660,7 @@
    "title": "Next step",
    "bullets": [
     "**Striping granularity as the default** (16-token blocks), then lever 2: the job split for the heaviest owners (I6) on the 4x4",
-    "**Core 0 off the critical path** (sets 1-3 and owner pairs, all passing): the 8x8 at 64 requesters reads 1241 → 1842 GB/s on the uniform point with 512-bit links, **2381 with 1024-bit links and tile ports** (chip at 65 % of its channel bandwidth). Next walls and decisions: the tile's inbound port as a hardware sizing lever (a 1024-bit port or a second inbound port for an owner's two streams), a per-job coordination of the pair's channel order (software), the convoy list's per-owner imbalance (lever 2 job split, hot-block duplication); then I7 / I0b decisions",
+    "**Core 0 off the critical path** (sets 1-3 and owner pairs, all passing): the 8x8 at 64 requesters reads 1241 → 1842 GB/s on the uniform point with 512-bit links, **2381 with 1024-bit links and tile ports** (chip at 65 % of its channel bandwidth). **64-flit router input FIFOs** (the user's buffer idea) give 2037 / 1565 with 512-bit links, about half of that bound at 4 KiB per port. Next walls and decisions: FIFO 64 as the hardware assumption or the tile's inbound port (a 1024-bit port or a second inbound port for an owner's two streams), a per-job coordination of the pair's channel order (software), the convoy list's per-owner imbalance (lever 2 job split, hot-block duplication); then I7 / I0b decisions",
     "Decisions: I7 on the 8x8 (feasibility of 64 landing slots in 512 KiB) or drop; I0b (the egress bridge serving a sink's targets in arrival order)",
     "Then step 6 phases 2 and 3 on the corrected baseline"
    ]
