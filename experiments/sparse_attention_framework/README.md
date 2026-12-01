@@ -1475,3 +1475,41 @@ the wide network; only the local port and the ports facing a pair's partner carr
 do (8 KiB per tile, 512 KiB on the 8x8). With the buffer the pairs' request path falls from ~950 to ~600 ns and the engine's
 slots are full 14 % of the time instead of most of it, so the remaining gap to the upper bound is the lane's rate itself.
 Since the start of step 8 on this point: uniform 1241 -> 2037 (1.64x) with 512-bit links, 2381 (1.92x) with the wide NoC.
+
+## Step 9: the owner as a producer-consumer pipeline (from 2026-11-30; plan in the KB note `DISCUSSION_2026-11-30_step9-plan-producer-consumer-control.md`)
+
+The user's direction (2026-11-30): stop extending owner groups; make dataflow B a producer-consumer pipeline so that the control
+core no longer paces the chip, and find out which hardware that takes without paying for units that only simplify core 0's work.
+Phase 1 (the job recipe, what must stay on a core, what AMD's NPU does) and the analytic bound are in the KB note §6. Records
+of this step go to `step9_control/`.
+
+**Phase 2, the software floor: the precomputed command block (2026-12-01, kernel flag `precompute=1`, stage `step9_precomp_4x4`).**
+The job's command words (two gather descriptors, the three engine commands, the batch-table entry: 40 words per batch) are
+computed once at take time, while the list and Q^T are in flight, into a block in local memory (`ssw_b.cmd[ctx]`); the open is a
+loop of posted stores from the block, with the op-number bases of the job on each engine read at open (eight small patches per
+batch: the engine-1 sequence, the transpose and the RedMule op numbers are not known at take time because the requester role's
+sends enqueue transposes and the merge core's folds RedMule ops between bursts). 4x4, 16 requesters, 16-token blocks, no groups,
+all points passing the reference check; the fine-marker twins give core 0's time per job (tables
+`stage9_table_4x4-3D_MulticastQuery_uniform_16req-markers-fine-{merge-core-sleep,precomputed-block}-stripe16-core0-steps.txt`):
+
+| 4x4, 16 req, no groups | kept kernel | precomputed block |
+|---|---|---|
+| uniform GB/s (plain / with fine markers) | 674.8 / 676.1 | **652.0** / 640.7 |
+| convoy GB/s | 614.4 | 606.1 |
+| job pitch (uniform, fine markers) | 1.84 us | 1.94 us |
+| open envelope per job | 2.153 us | 1.787 (-0.37) |
+| precompute per job (at take) | - | **0.473** |
+| bookkeeping between the commands, per job | 0.525 | 0.359 (-0.17) |
+| the posted command writes per job (6 per batch x 3.13 batches) | 0.652 | 0.688 |
+| scoreboard waits per job | 1.077 | 0.823 |
+
+The block does not pay: building it costs 0.47 us per job on core 0 (40 stores and the same arithmetic per batch, ~150 cycles
+per batch), more than the 0.37 us it takes out of the open; the job pitch grows 1.84 -> 1.94 us and the rate falls 3-5 %. What
+the measurement settles is where the floor of software is: the posted register writes themselves. Per batch, 61 stores to the
+engines' registers cost 0.21-0.22 us in both kernels (about 3.4 cycles per store), the arithmetic between them only ~0.05 us.
+No software rearrangement removes the stores; only fewer writes per command does, which is the command-block fetch of form A
+(one pointer write per command, the engine reads its 10-13 words from local memory): 61 -> ~8 writes per batch. The code stays
+behind the flag (off by default) as the data structure that fetch would read. A smaller software item remains open: writing
+only the registers that change between enqueues (n, k, fmt and the per-job addresses stay), 25 of the 36 engine-register
+writes, worth ~0.04 us per batch.
+

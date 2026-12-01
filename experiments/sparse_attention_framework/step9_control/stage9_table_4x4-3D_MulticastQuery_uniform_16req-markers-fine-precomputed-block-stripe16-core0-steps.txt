@@ -1,0 +1,21 @@
+16 clusters, 256 jobs; job pitch (start to next start) median 1.94 us; core 0 inside a marked step 82 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              1.787   1.00   1.324  open: the whole set-up of a job on core 0 (coarse envelope)
+scoreboard wait            0.823   0.58   1.171  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+precompute block           0.473   1.00   0.458  
+wait for a job (poll)      0.397   0.14   1.243  owner role idle: no header to take / no job to open; serving the requester role
+bookkeeping                0.359   5.64   0.041  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+enqueue V^T.P^T            0.190   3.13   0.056  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.174   3.13   0.052  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+merge                      0.171   0.06   3.077  requester role: final merge of a query
+enqueue V^T                0.103   3.13   0.030  open, per batch: enqueue the transpose of the batch's V rows
+publish batch              0.098   3.13   0.030  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+send                       0.070   0.06   1.122  requester role: send the query's headers to its owners
+issue K rows               0.069   3.13   0.020  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.054   3.13   0.016  open, per batch: write the gather descriptor for the batch's V rows
+reset context              0.042   1.00   0.039  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+pull list                  0.021   1.00   0.019  take: start the DMA that copies the job's position list from the requester
+pull Q                     0.019   1.00   0.017  take: start the DMA that copies the query vector (2 KiB) from the requester
+end: engine drain          0.003   0.12   0.023  
+end: barrier               0.000   0.06   0.004  
+end: dma wait-all          0.000   0.06   0.004  

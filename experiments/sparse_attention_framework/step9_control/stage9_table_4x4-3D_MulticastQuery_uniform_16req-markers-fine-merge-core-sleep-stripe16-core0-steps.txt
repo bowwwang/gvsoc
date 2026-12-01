@@ -1,0 +1,20 @@
+16 clusters, 256 jobs; job pitch (start to next start) median 1.84 us; core 0 inside a marked step 83 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              2.153   1.00   1.596  open: the whole set-up of a job on core 0 (coarse envelope)
+scoreboard wait            1.077   0.70   1.300  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+bookkeeping                0.525   8.21   0.051  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+wait for a job (poll)      0.337   0.15   0.116  owner role idle: no header to take / no job to open; serving the requester role
+merge                      0.206   0.06   3.724  requester role: final merge of a query
+enqueue V^T.P^T            0.193   3.13   0.057  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.159   3.13   0.046  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+enqueue V^T                0.111   3.13   0.033  open, per batch: enqueue the transpose of the batch's V rows
+issue K rows               0.078   3.13   0.023  open, per batch: write the gather descriptor for the batch's K rows
+send                       0.069   0.06   1.101  requester role: send the query's headers to its owners
+issue V rows               0.066   3.13   0.020  open, per batch: write the gather descriptor for the batch's V rows
+publish batch              0.045   3.13   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+reset context              0.041   1.00   0.038  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+pull Q                     0.019   1.00   0.018  take: start the DMA that copies the query vector (2 KiB) from the requester
+pull list                  0.017   1.00   0.016  take: start the DMA that copies the job's position list from the requester
+end: engine drain          0.003   0.12   0.021  
+end: barrier               0.000   0.06   0.004  
+end: dma wait-all          0.000   0.06   0.004  
