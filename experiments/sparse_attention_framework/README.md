@@ -1541,3 +1541,25 @@ because every owner takes jobs in the queue's arrival order and starts them with
 The 8x8, where core 0 paces the chip, is the real test (running). Heatmap
 `step9_control/stage9_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-mailbox-vs-job-fifo.png`.
 
+**Unit 1 on the 8x8 (2026-12-02 14:20, stage `step9_fifo_8x8`, 64 requesters, no groups, 512-bit links; heatmap
+`step9_control/stage9_heatmap_8x8-3D_MulticastQuery_uniform-convoy_64req-mailbox-vs-job-fifo.png`, core-0 table
+`stage9_table_8x8-3D_MulticastQuery_uniform_64req-markers-fine-job-fifo-stripe16-core0-steps.txt`):**
+
+| 8x8, 64 req, no groups | mailbox (kept) | job FIFO |
+|---|---|---|
+| uniform GB/s | 1606 (first run) / 1587 (rerun) | **1754.8** (+9-10 %) |
+| convoy GB/s | 1393 | **1520.6** (+9 %) |
+| window, uniform / convoy | 84.6 / 96.3 us | 76.5 / 88.3 us |
+| channels used over the window, uniform / convoy (mean) | 43 / 38 % | 48 / 41 % |
+| channel active span, share of the window (uniform) | 71-87 % | 80-91 % |
+| core 0 per job (fine twin, uniform): open envelope / between the commands / waits+poll / asleep | 0.785 / 0.368 / 0.234 / - | 0.698 / 0.351 / 0.135 / 0.030 |
+| job pitch, median | 0.95 us | 0.93 us |
+
+All points pass. The per-owner pitch moves little (core 0 still issues 61 register writes per batch); the chip gains more
+than the pitch because the owners no longer lose time around job boundaries: a header pushed while core 0 would have been in
+a poll visit (scan + requester role, 0.1-0.3 us) now wakes it at once, and jobs start in arrival order, so the channels are
+active for a larger share of the window. Against the step-8 levers: the FIFO alone (1755 / 1521) is above owner pairs alone
+(1842 / 1471 uniform/convoy: below on uniform, above on convoy) with no second stream through the tile; the FIFO and the
+pairs are independent and should add. Next: unit 2, the command-block fetch (the 61 writes per batch), which is where the
+pitch itself is.
+

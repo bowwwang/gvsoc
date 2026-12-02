@@ -1,0 +1,21 @@
+64 clusters, 4080 jobs; job pitch (start to next start) median 0.93 us; core 0 inside a marked step 72 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              0.698   1.00   0.630  open: the whole set-up of a job on core 0 (coarse envelope)
+bookkeeping                0.351   4.20   0.064  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+scoreboard wait            0.090   0.24   0.232  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+enqueue V^T.P^T            0.066   1.11   0.056  open, per batch: enqueue the back matrix command (output += V^T . P^T)
+enqueue K.Q^T              0.056   1.11   0.046  open, per batch: enqueue the front matrix command (scores = K . Q^T)
+send                       0.052   0.02   3.345  requester role: send the query's headers to its owners
+wait for a job (poll)      0.045   0.02   1.565  owner role idle: no header to take / no job to open; serving the requester role
+reset context              0.044   1.00   0.041  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+enqueue V^T                0.040   1.11   0.034  open, per batch: enqueue the transpose of the batch's V rows
+sleep for a job            0.030   0.04   0.536  owner role asleep on the scoreboard: no header pushed yet, or no free context (job FIFO)
+issue K rows               0.028   1.11   0.023  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.026   1.11   0.022  open, per batch: write the gather descriptor for the batch's V rows
+pull Q                     0.020   1.00   0.018  take: start the DMA that copies the query vector (2 KiB) from the requester
+pull list                  0.017   1.00   0.015  take: start the DMA that copies the job's position list from the requester
+publish batch              0.015   1.11   0.013  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+merge                      0.009   0.02   0.498  requester role: final merge of a query
+end: engine drain          0.001   0.03   0.021  
+end: barrier               0.000   0.02   0.004  
+end: dma wait-all          0.000   0.02   0.004  
