@@ -1622,3 +1622,17 @@ and jobs of three full batches. Fixes queued on the convoy 8x8 (stage `step9_slo
 local memory left, a slot is 48), equal batches (kernel flag `even_batch`: 116 -> 58 + 58), both. The helper-owner dataflow
 question is reframed by this: the heavy owners are at the slot pipeline's ceiling, not the channel's or the engine's.
 
+**Finer striping for the convoy list (2026-12-02 17:45, user's question; stage `step9_stripe_convoy_8x8`, convoy 8x8, 64 requesters,
+no groups, job FIFO + command templates; heatmap `step9_control/stage9_heatmap_8x8-3D_MulticastQuery_convoy_64req-job-fifo-command-template-stripe16-8-4.png`):**
+
+| striping block | rows per owner, busiest / mean (offline) | activations per entry | window | GB/s |
+|---|---|---|---|---|
+| 16 tokens (default) | 1.65 | 0.363 | 90.2 us | 1488 |
+| 8 tokens | 1.22 | 0.802 | 73.4 | **1830** (+23 %) |
+| 4 tokens | 1.12 | 1.748 | 75.2 | 1784 |
+
+All pass. Offline the balance keeps improving down to 1 token (1.05), but the DRAM row locality pays for it: activations per
+entry double at every halving (0.36 -> 0.80 -> 1.75), and at 4 tokens that cost already outweighs the last bit of balance. 8 tokens
+is the convoy list's point: +23 % for free, the heavy owners' rows down from 1.65x to 1.22x the mean. For the uniform list the
+offline balance goes 1.11 -> 1.08 at 8 tokens, so a gain there is unlikely to cover the activation cost (queued to check).
+
