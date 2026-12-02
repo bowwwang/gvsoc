@@ -1582,3 +1582,26 @@ burst (the merge core's folds share the matrix engine's queue and the op numberi
   Heatmap `step9_control/stage9_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-job-fifo-vs-command-template.png`, tables
   `stage9_table_4x4-..._markers-fine-job-fifo-command-{block-full-rewrite,template}-stripe16-core0-steps.txt`.
 
+**Unit 2 on the 8x8 (2026-12-02 15:50, stage `step9_cblk_8x8`, 64 requesters, no groups, on top of the job FIFO; heatmap
+`step9_control/stage9_heatmap_8x8-3D_MulticastQuery_uniform-convoy_64req-job-fifo-vs-command-template.png`, core-0 table
+`stage9_table_8x8-..._markers-fine-job-fifo-command-template-stripe16-core0-steps.txt`):**
+
+| 8x8, 64 req, no groups | kept (mailbox) | job FIFO | job FIFO + command templates |
+|---|---|---|---|
+| uniform GB/s | 1606 | 1755 | **1835** (+4.5 % over the FIFO, +14 % over kept) |
+| convoy GB/s | 1393 | 1521 | 1488 (-2 %) |
+| window, uniform / convoy | 84.6 / 96.3 us | 76.5 / 88.3 | 73.2 / 90.2 |
+| core 0 per job (uniform, fine twin): open / commands / between | 0.785 / 0.162 / 0.368 | 0.698 / 0.162 / 0.351 | 0.655 / **0.093** / 0.346 |
+| job pitch, median | 0.95 us | 0.93 | **0.87** |
+
+All points pass. The templates take 0.07 us per job off core 0 (the three commands 0.162 -> 0.093 us, 1.1 batches per job)
+and the pitch follows, 0.93 -> 0.87 us: on the uniform list, where core 0 paces, the chip gains 4.5 %. The convoy list loses
+2 %: its window is set by its busiest owners, whose engines are the pacing resource, and there the unit adds latency instead
+of removing work (a batch's first command reaches its engine after the block is written, the pointer posted and the block
+fetched, ~60-80 ns later than the direct enqueue; and core 0 waits for the unit to drain before it unlocks at every job's end).
+Verdict: unit 2 pays where the control core is the limit and costs a little where the engines are; its proper companion is
+whatever takes the engine-bound owners of the convoy list off the critical path (the per-owner imbalance, or owner pairs,
+which the FIFO and the templates are independent of). Since the start of step 8 on the uniform point without groups:
+1241 -> 1835 (1.48x) with no cluster grouping and no change to the mesh; with pairs and the 64-flit router FIFOs the step-8
+best was 2037.
+
