@@ -79,6 +79,35 @@ def schematic(out):
     fig.savefig(out, dpi=200); print('wrote', out)
 
 
+def schematic_simple(out):
+    """The same lanes with short task names only (user's request 2026-12-02); the explanation of every box and arrow is in the
+    KB note README_2026-12-02_step9-control-core-work.md, keyed by the numbers."""
+    fig = plt.figure(figsize=(8.75, 4.6)); ax = fig.add_axes([0.17, 0.03, 0.82, 0.86]); ax.set_xlim(0, 100); ax.set_ylim(-0.6, len(LANES) - 0.4); ax.axis('off')
+    Y = {l: len(LANES) - 1 - i for i, l in enumerate(LANES)}
+    for l, y in Y.items():
+        ax.text(-1, y, l.replace('DMA engine 2 (between clusters)', 'engine 2 (to other clusters)'), ha='right', va='center', fontsize=6.5, color=COL[l], fontweight='bold'); ax.axhline(y - 0.5, color='#e7e6e2', lw=0.5)
+    R, O, G, M, T, S, C, E = (Y[l] for l in LANES)
+    B = lambda x0, x1, y, t, l, **kw: box(ax, x0, x1, y, t, COL[l], fs=7, **kw)
+    B(0, 22, R, '1  send headers', 'requester core 0'); B(80, 100, R, '10  final merge', 'requester core 0')
+    B(0, 22, O, '2  take', 'owner core 0'); B(24, 60, O, '3  open', 'owner core 0'); B(62, 76, O, "next job's take, open", 'owner core 0', alpha=0.5)
+    B(30, 44, G, '4  K rows', 'gather engine (DMA 1)'); B(45, 56, G, '4  V rows', 'gather engine (DMA 1)')
+    B(45, 56, M, '5  front GEMM', 'RedMule'); B(66, 77, M, '7  back GEMM', 'RedMule'); B(89, 96, M, '9  fold', 'RedMule', alpha=0.75)
+    B(57, 65, T, '6  V^T', 'transpose engine'); B(57, 65, S, '6  softmax', 'softmax cores 1-7')
+    B(46, 77, C, 'asleep', 'merge core (core 8)', alpha=0.45); B(78, 88, C, '8  return', 'merge core (core 8)'); B(89, 100, C, '9  fold', 'merge core (core 8)')
+    B(0, 22, E, 'headers out', 'DMA engine 2 (between clusters)'); B(23, 29, E, 'list, Q^T', 'DMA engine 2 (between clusters)'); B(78, 88, E, 'partial out', 'DMA engine 2 (between clusters)')
+    A = lambda x0, y0, x1, y1, t='', c='#333333', **kw: arrow(ax, x0, y0, x1, y1, t, color=c, fs=5.5, **kw)
+    A(11, R - 0.39, 11, O + 0.39, 'a', tx=12.5, ty=(R + O) / 2); A(26, E + 0.39, 26, O - 0.39, 'b', '#52514e', tx=27.5, ty=(G + M) / 2 + 0.5)
+    A(37, O - 0.39, 37, G + 0.39, '', '#1269B0'); A(44, G - 0.39, 46, M + 0.39, 'c', '#168638', tx=41, ty=(G + M) / 2)
+    A(56, G - 0.39, 58, T + 0.39, 'd', '#168638', tx=60, ty=(G + M) / 2 + 0.5); A(51, M - 0.39, 58, S + 0.39, 'e', '#2a9d8f', tx=50, ty=T)
+    A(63, S + 0.39, 67, M - 0.39, 'f', '#e76f51', tx=61, ty=S - 0.55); A(65, T, 67, M - 0.3, 'g', '#8a6d00', tx=70, ty=T - 0.45)
+    A(72, M - 0.39, 79, C + 0.39, 'h', '#2a9d8f', tx=79, ty=(T + S) / 2); A(83, C - 0.39, 83, E + 0.39, '', '#8e6bbf')
+    A(70, M + 0.39, 46, O - 0.39, 'i', '#1269B0', ls='--', tx=58, ty=G + 0.45); A(80, C + 0.39, 69, O - 0.39, 'j', '#8e6bbf', ls='--', tx=79, ty=G - 0.4)
+    A(94, C + 0.39, 90, R - 0.39, 'k', '#8e6bbf', tx=95, ty=(T + S) / 2); A(92, C + 0.39, 92, M - 0.39, '', '#8e6bbf')
+    fig.text(0.57, 0.955, 'Dataflow B inside one cluster: one job from left to right (numbers: the steps, letters: what waits on what; both explained in the note)',
+             fontsize=7, ha='center', va='center')
+    fig.savefig(out, dpi=200); print('wrote', out)
+
+
 def rows_for(events):
     """Greedy sub-row assignment so that overlapping bars of one lane do not hide each other."""
     ends = []; out = []
@@ -138,9 +167,10 @@ def one_job(out, trace, cluster, serial):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--schematic'); ap.add_argument('--job'); ap.add_argument('--trace'); ap.add_argument('--cluster', type=int, default=40); ap.add_argument('--serial', type=int, default=30)
+    ap.add_argument('--schematic'); ap.add_argument('--simple', help='the schematic with short task names only (numbers and letters explained in the KB note)'); ap.add_argument('--job'); ap.add_argument('--trace'); ap.add_argument('--cluster', type=int, default=40); ap.add_argument('--serial', type=int, default=30)
     a = ap.parse_args()
     if a.schematic: schematic(a.schematic)
+    if a.simple: schematic_simple(a.simple)
     if a.job: one_job(a.job, a.trace, a.cluster, a.serial)
 
 
