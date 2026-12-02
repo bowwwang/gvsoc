@@ -1513,3 +1513,31 @@ behind the flag (off by default) as the data structure that fetch would read. A 
 only the registers that change between enqueues (n, k, fmt and the per-job addresses stay), 25 of the 36 engine-register
 writes, worth ~0.04 us per batch.
 
+**Phase 3, unit 1: the job FIFO (2026-12-02, the user's proposal; model component `job_fifo`, arch `job_fifo_enable`, variant
+knob `jf`, kernel flag `job_fifo=1`, stages `step9_fifo_4x4` / `step9_fifo_8x8`).** The owner's mailbox ring in local memory,
+which core 0 scanned, becomes a hardware queue (the common-cells FIFO form: push, pop, empty): the requester's 32-byte header
+is one write to a fixed offset at the top of the owner's local-memory window (`remote_cid(owner, TCDM_SIZE - 0x100)`, so the
+mesh routers are untouched and only the owner's local decoder maps it), the push pulses scoreboard counter 6 (headers pushed),
+the merge core bumps counter 7 when it frees a context (jobs returned, in order). Core 0 takes while the queue has entries and a
+context is free (8 head-word reads and a pop on the narrow bus, ~35 cycles, then the two pulls as before), opens what it took,
+and otherwise sleeps on "pushed >= taken + 1 AND returned >= taken + 1 - contexts" (an AND of two counter thresholds, which the
+scoreboard's wait supports); no mailbox scan, no poll. Depth 128 entries (64 requesters x 2 queries in flight), so it cannot
+fill; the agreed spill ring is not built (a full queue drops with a warning; none occurred). The requester role's final merge
+stays on core 0 (it runs after an open, or at the end), which is enough while a cluster has one query in flight.
+
+| 4x4, 16 req, no groups, 16-token blocks | mailbox (kept) | job FIFO |
+|---|---|---|
+| uniform GB/s (plain / with fine markers) | 674.8 / 676.1 | **712.7** (+5.6 %) / 706.8 |
+| convoy GB/s | 614.4 | **634.5** (+3.3 %) |
+| window, uniform / convoy | 49.7 / 54.6 us | 47.1 / 52.9 us |
+| channels used over the window, uniform / convoy (mean) | 73 / 67 % | 77 / 69 % |
+| channels used while active, uniform / convoy (mean) | 84 / 84 % | 86 / 86 % |
+| channel active span, share of the window (uniform) | 83-92 % | 87-93 % |
+
+All points pass the reference check. On the 4x4 core 0 never had to sleep (16 headers arrive at the start, 3 batches per job
+keep it busy), so the gain is not core-0 time: the per-step table (`stage9_table_..._markers-fine-job-fifo-...-core0-steps.txt`)
+shows the open and its commands unchanged; the window's tail shrinks (the channels are active a larger share of the window)
+because every owner takes jobs in the queue's arrival order and starts them without the scan and the poll visits between jobs.
+The 8x8, where core 0 paces the chip, is the real test (running). Heatmap
+`step9_control/stage9_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-mailbox-vs-job-fifo.png`.
+
