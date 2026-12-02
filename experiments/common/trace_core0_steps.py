@@ -31,6 +31,7 @@ WHAT = {   # step name -> what core 0 does there (plain words)
     'send': 'requester role: send the query\'s headers to its owners',
     'merge': 'requester role: final merge of a query',
     'wait for a job (poll)': 'owner role idle: no header to take / no job to open; serving the requester role',
+    'sleep for a job': 'owner role asleep on the scoreboard: no header pushed yet, or no free context (job FIFO)',
     'bookkeeping': 'core 0 inside a job but in no marked step (loop control, flag reads, the scan)',
 }
 
