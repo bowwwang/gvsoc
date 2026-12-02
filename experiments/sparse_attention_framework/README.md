@@ -1636,3 +1636,10 @@ entry double at every halving (0.36 -> 0.80 -> 1.75), and at 4 tokens that cost 
 is the convoy list's point: +23 % for free, the heavy owners' rows down from 1.65x to 1.22x the mean. For the uniform list the
 offline balance goes 1.11 -> 1.08 at 8 tokens, so a gain there is unlikely to cover the activation cost (queued to check).
 
+**Uniform at 8 tokens (18:30, stage `step9_stripe_uniform_8x8`):** 1843.7 GB/s against 1834.6 at 16 tokens, within noise (offline
+balance 1.11 -> 1.08, activations 0.48 -> ~1.0 per entry): 8-token striping costs the uniform list nothing and gives the convoy list
+23 %, so it is the default from here for both lists (record word `stripe8`). **Landing slots (18:05):** a fourth slot on the convoy
+8x8 at 16 tokens gives 1540.8 against 1488-1531, +1-3 %: one more slot does not unlock the heavy owners; the tail batches hold the
+slots regardless. The equal-batch points failed their first run (the list offset still followed the 96-token cut: wrong rows; fixed
+in the kernel, `SSW_B_TOK0`) and are re-running.
+
