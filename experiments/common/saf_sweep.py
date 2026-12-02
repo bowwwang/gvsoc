@@ -630,6 +630,28 @@ def stage_points(stage):
         for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1_q64'), ('lsa-convoy', 'T1024k_rl64_s1_q64')):
             pts.append((m8jf, point(f'step9/8x8_B_{tag}_seed1_r64_job-fifo_stripe16/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, job_fifo=1, **kept, **B8)))
         pts.append((m8jf, point('step9/8x8_B_lsa-iid_seed1_r64_markers-fine_job-fifo_stripe16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, trace_stages=2, job_fifo=1, **kept, **B8)))
+    elif stage == 'step9_cblk_4x4':
+        # 2026-12-02 step 9 unit 2 (user: the command-block fetch on the 4x4): the three engine commands of a batch as a 33-word
+        # block in local memory and one pointer write (model cmd_fetch, variant cb=1), on top of the job FIFO (jf=1); uniform and
+        # convoy at 16 requesters, 16-token blocks, no groups, against the job-FIFO points (712.7 / 634.5; fine twin 706.8).
+        # First form (14:45, record word command-block): the whole 33-word block rewritten per batch, 701.2 / 636.1, 0.129 us per batch on
+        # core 0 against 0.147 for the direct enqueues. Second form (command-template): the constant words set once per (context, parity)
+        # at the window start, 14 batch-specific words per batch.
+        s9cb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+        B4 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        kept = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192, merge_core=1, mc_sleep=1, job_fifo=1)
+        for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1'), ('lsa-convoy', 'T1024k_rl64_s1')):
+            pts.append((s9cb, point(f'step9/4x4_B_{tag}_seed1_r16_job-fifo-command-template_stripe16-tcdm512/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, cmd_block=1, **kept, **B4)))
+        pts.append((s9cb, point('step9/4x4_B_lsa-iid_seed1_r16_markers-fine_job-fifo-command-template_stripe16-tcdm512/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, trace_stages=2, cmd_block=1, **kept, **B4)))
+    elif stage == 'step9_cblk_8x8':
+        # 2026-12-02 step 9 unit 2 on the loaded 8x8 (64 requesters, no groups): the command templates on top of the job FIFO,
+        # against the job-FIFO points (1755 / 1521; fine twin: open 0.70 us, pitch 0.93 us); uniform, convoy, a fine twin for uniform.
+        m8cb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+        B8 = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        kept = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192, merge_core=1, mc_sleep=1, job_fifo=1)
+        for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1_q64'), ('lsa-convoy', 'T1024k_rl64_s1_q64')):
+            pts.append((m8cb, point(f'step9/8x8_B_{tag}_seed1_r64_job-fifo-command-template_stripe16/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, cmd_block=1, **kept, **B8)))
+        pts.append((m8cb, point('step9/8x8_B_lsa-iid_seed1_r64_markers-fine_job-fifo-command-template_stripe16/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=16, trace_stages=2, cmd_block=1, **kept, **B8)))
     elif stage == 'step8_group_4x4_order':
         # 2026-11-27 12:15 (user's idea): with pairs, cluster 0 reads channel 0 then channel 1, cluster 1 reads 1 then 0 (the job's
         # rows channel by channel, opposite directions in the two members), against the position order (606.9 GB/s) on the 4x4.
@@ -883,7 +905,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')

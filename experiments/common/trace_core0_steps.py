@@ -32,6 +32,7 @@ WHAT = {   # step name -> what core 0 does there (plain words)
     'merge': 'requester role: final merge of a query',
     'wait for a job (poll)': 'owner role idle: no header to take / no job to open; serving the requester role',
     'sleep for a job': 'owner role asleep on the scoreboard: no header pushed yet, or no free context (job FIFO)',
+    'command block': 'open, per batch: write the three engine commands as a 33-word block in local memory and hand one pointer to the fetch unit',
     'bookkeeping': 'core 0 inside a job but in no marked step (loop control, flag reads, the scan)',
 }
 

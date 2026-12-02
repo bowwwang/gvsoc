@@ -1,0 +1,19 @@
+16 clusters, 256 jobs; job pitch (start to next start) median 1.66 us; core 0 inside a marked step 79 % of its window
+step                      us/job  n/job  median  what core 0 does
+open next job              2.066   1.00   1.383  open: the whole set-up of a job on core 0 (coarse envelope)
+scoreboard wait            1.194   0.71   1.437  wait on a scoreboard counter (an engine has not finished something core 0 needs)
+bookkeeping                0.487   8.20   0.051  core 0 inside a job but in no marked step (loop control, flag reads, the scan)
+wait for a job (poll)      0.437   0.06   6.739  owner role idle: no header to take / no job to open; serving the requester role
+command block              0.243   3.13   0.073  open, per batch: write the three engine commands as a 33-word block in local memory and hand one pointer to the fetch unit
+merge                      0.102   0.06   0.221  requester role: final merge of a query
+issue K rows               0.077   3.13   0.023  open, per batch: write the gather descriptor for the batch's K rows
+issue V rows               0.071   3.13   0.021  open, per batch: write the gather descriptor for the batch's V rows
+send                       0.070   0.06   1.125  requester role: send the query's headers to its owners
+publish batch              0.048   3.13   0.014  open, per batch: write the batch-table entry for the softmax cores and bump the counter
+reset context              0.041   1.00   0.039  open: wait for the previous partial of this context, free the mailbox slot, zero the running max, sum and output
+pull list                  0.021   1.00   0.019  take: start the DMA that copies the job's position list from the requester
+pull Q                     0.018   1.00   0.017  take: start the DMA that copies the query vector (2 KiB) from the requester
+end: engine drain          0.003   0.12   0.022  
+sleep for a job            0.000   0.00   0.104  owner role asleep on the scoreboard: no header pushed yet, or no free context (job FIFO)
+end: barrier               0.000   0.06   0.004  
+end: dma wait-all          0.000   0.06   0.004  
