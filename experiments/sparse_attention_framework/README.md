@@ -1605,3 +1605,20 @@ which the FIFO and the templates are independent of). Since the start of step 8 
 1241 -> 1835 (1.48x) with no cluster grouping and no change to the mesh; with pairs and the 64-flit router FIFOs the step-8
 best was 2037.
 
+**Why the busiest 8x8 channels sit at ~72 % while the 4x4's reach 86 % (2026-12-02 17:00, user's question; traces
+`step9_control/stage9_trace_8x8-3D_MulticastQuery_convoy_64req-markers-fine-job-fifo{,-command-template}-stripe16.json.gz`, the
+per-cluster tables next to them, the busiest owner's timeline `stage9_gantt_..._convoy_64req-...-busiest-owner-cluster2.png`,
+tool `experiments/common/engine_issue_profile.py`).** On the convoy's heavy owners (clusters 0, 1, 2, 22: 12-13.5k rows against
+a mean of 8.2k) the gather engine is busy 78-88 % of the window, the matrix engine 37-44 %, core 0 mostly asleep: the gather
+engine is the pacing unit. But it is not slot-bound and not issue-bound: it issues a descriptor's rows at 2-3 ns intervals and
+then idles, about 90 times per run, for **62-66 % of its active span** (rows in flight 72-102 of 256, round trip 0.42-0.57 us;
+Little gives the measured 40-44 GB/s). The one-job event chain says what it waits for: the next batch's gather descriptors sit
+in the engine's queue 0.8-1.6 us before they start, on the condition "landing slot free", and a slot is freed only by its
+batch's back GEMM, ~1.5 us after the rows were requested (rows land, front GEMM, softmax, V^T, back GEMM). The 8x8 kernel has
+three slots (the 4x4 four), so the engine runs at most three batches ahead; and the convoy's heavy jobs (100-200 tokens) are
+cut as 96 + a tail of 8-28 tokens, so every second batch holds a slot for the whole chain with 5 KiB of data. Three slots of
+mostly full batches would give > 90 GB/s; three slots with tails give ~40, the measured. The 4x4 does not show it: four slots
+and jobs of three full batches. Fixes queued on the convoy 8x8 (stage `step9_slots_convoy_8x8`): a fourth slot (52 KiB of
+local memory left, a slot is 48), equal batches (kernel flag `even_batch`: 116 -> 58 + 58), both. The helper-owner dataflow
+question is reframed by this: the heavy owners are at the slot pipeline's ceiling, not the channel's or the engine's.
+
