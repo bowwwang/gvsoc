@@ -1643,3 +1643,9 @@ balance 1.11 -> 1.08, activations 0.48 -> ~1.0 per entry): 8-token striping cost
 slots regardless. The equal-batch points failed their first run (the list offset still followed the 96-token cut: wrong rows; fixed
 in the kernel, `SSW_B_TOK0`) and are re-running.
 
+**Equal batches, second run (18:53):** the addresses are right now but the attention result is outside tolerance: a job's list
+is laid out by the harness in 96-token blocks, each block's K indices followed by its V indices, so a cut at 58 pairs K rows of
+one block with V rows of another. Equal batches need the list laid out as all K indices then all V indices of the job (harness
+`exp2.py` and the kernel's V pointer), about two hours of work; parked pending the user's decision, since the fourth slot gave
+only +1-3 % and the 8-token striping already took the convoy's heavy owners from 1.65x to 1.22x the mean.
+
