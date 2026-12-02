@@ -1563,3 +1563,22 @@ active for a larger share of the window. Against the step-8 levers: the FIFO alo
 pairs are independent and should add. Next: unit 2, the command-block fetch (the 61 writes per batch), which is where the
 pitch itself is.
 
+**Unit 2: the command-block fetch (2026-12-02, model component `cmd_fetch`, arch `cmd_block_enable`, variant knob `cb`, kernel
+flag `cmd_block=1`, stages `step9_cblk_4x4` / `step9_cblk_8x8`, on top of the job FIFO).** The three engine commands of a batch
+(front GEMM 12 register values, V transpose 9, back GEMM 12) live as a 33-word block in local memory; core 0 writes one pointer
+to the unit's control window (next to the job FIFO's), and the unit reads the block through the engines' memory port and writes
+the three engines' command registers itself, in order, at four words per cycle, each command ending with its enqueue write. The
+unit queues up to 16 pointers; core 0 waits for it to be idle before it releases the engine-queue lock at the end of a job's
+burst (the merge core's folds share the matrix engine's queue and the op numbering assumes the order). Two forms measured on the
+4x4 (uniform, 16 requesters, no groups, fine markers; the job FIFO alone: 0.147 us per batch for the three direct enqueues):
+- **the whole block rewritten per batch** (record word `command-block`): 0.129 us per batch on core 0, rates 701.2 / 636.1
+  (uniform / convoy). Little gain: core 0 still writes every word, into memory instead of into the engine, and a local-memory
+  store costs it nearly as much as a register write.
+- **command templates** (record word `command-template`, the kept form): the constant words of each (context, batch index
+  mod 4) block are written once at the window start; per batch only the 14 batch-specific words (sizes, addresses, conditions,
+  tags) and the pointer: **0.078 us per batch** (half of the direct enqueues), rates 704.2 / 636.5, all passing. On the 4x4
+  the rate does not follow (the engines pace: the job pitch falls 1.80 -> 1.66 us but core 0 waits the difference away,
+  scoreboard waits 0.97 -> 1.19 us per job); the point of the unit is the 8x8, where the pitch is the chip's rate (running).
+  Heatmap `step9_control/stage9_heatmap_4x4-3D_MulticastQuery_uniform-convoy_16req-job-fifo-vs-command-template.png`, tables
+  `stage9_table_4x4-..._markers-fine-job-fifo-command-{block-full-rewrite,template}-stripe16-core0-steps.txt`.
+
