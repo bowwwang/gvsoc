@@ -1729,7 +1729,7 @@ marker twins of the kept kernel and the pair gather (uniform, 8 tokens; stage `s
 
 **Where the pair gather loses: the marker twins** (stage `step9_trace_pair_8x8`, uniform at 8 tokens, coarse markers;
 `stage9_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-{baseline,pair-gather}-stripe8.png`; the twins reproduce the
-unmarked points: 1594 and 1489 GB/s). The sum of an owner's job spans is 112 us with the kept kernel and 144 us with the pair
+unmarked points: 1594 and 1489 GB/s; the pair twin's Gantt lacks the gather engine's track, the converter learned the pair kind after the raw log was cleaned). The sum of an owner's job spans is 112 us with the kept kernel and 144 us with the pair
 gather (+29 %, 1.75 → 2.25 us per job) for a window of 84 → 90 us; RedMule is ~30 % busy in both, core 0's open time falls,
 the gather engine's issue intervals stay at 2-3 ns and its idle share inside its span rises from 71-75 % to 87-89 % (it
 issues one descriptor per batch and waits longer). A job on the uniform list is one batch of ~64 tokens: with the kept
