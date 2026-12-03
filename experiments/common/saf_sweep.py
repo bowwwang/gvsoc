@@ -698,6 +698,17 @@ def stage_points(stage):
         for sb in (16, 8, 4, 2, 1):
             for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1_q64'), ('lsa-convoy', 'T1024k_rl64_s1_q64')):
                 pts.append((m8wb, point(f'step9/8x8_B_{tag}_seed1_r64_baseline_stripe{sb}/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=sb, **kept, **B8)))
+    elif stage == 'step9_stripe_pair_slots_8x8':
+        # 2026-12-03 19:10: the pair gather lost 7-9 % against the kept kernel at 16/8/4 tokens on the 8x8 although the activations
+        # per entry halved: the score GEMM now waits for the whole batch, the chain per batch is longer, and three landing slots
+        # pace the owner (window +6-8 %, core 0's open time -10 %). The predicted remedy: a fourth slot (ndesc=4, as the four-slots
+        # probe of 2026-12-02), pair gather, uniform and convoy at 8 and 4 tokens, same hardware build.
+        m8wb = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512}
+        B8 = dict(dataflow='B', control_core=1, ndesc=4, kv_split=1, scoreboard=1)
+        kept = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192, merge_core=1, mc_sleep=1)
+        for sb in (8, 4):
+            for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1_q64'), ('lsa-convoy', 'T1024k_rl64_s1_q64')):
+                pts.append((m8wb, point(f'step9/8x8_B_{tag}_seed1_r64_pair-gather-four-slots_stripe{sb}/t0', 'mem3d', trace, rows='kv', compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=sb, pair_gather=1, **kept, **B8)))
     elif stage == 'step9_debug_4x4_baseline':
         # 2026-12-03 15:40: the 8x8 striping baseline (kept kernel, no units) hung after the window barrier (no DRAM transaction
         # up to 4 ms of simulated time, timeout 124 on every point). The no-unit kernel has not run since the 12-02 unit edits:
@@ -979,7 +990,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'step9_trace_convoy_8x8', 'step9_stripe_convoy_8x8', 'step9_slots_convoy_8x8', 'step9_stripe_uniform_8x8', 'step9_stripe_baseline_8x8', 'step9_pair_4x4', 'step9_stripe_pair_8x8', 'step9_debug_4x4_baseline', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'step9_trace_convoy_8x8', 'step9_stripe_convoy_8x8', 'step9_slots_convoy_8x8', 'step9_stripe_uniform_8x8', 'step9_stripe_baseline_8x8', 'step9_pair_4x4', 'step9_stripe_pair_8x8', 'step9_debug_4x4_baseline', 'step9_stripe_pair_slots_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
