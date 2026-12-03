@@ -1,0 +1,191 @@
+%% A back-of-the-envelope model of the per-step latency of sparse attention serving on a memory-on-logic 3D chip.
+%% IEEE Computer Society journal layout (IEEEtran, compsoc), after the Overleaf "IEEE Advanced Demo Template for Computer
+%% Science Journals", with the macro names of the installed IEEEtran V1.7a (2007): \IEEEcompsoctitleabstractindextext and
+%% \IEEEdisplaynotcompsoctitleabstractindextext (V1.8 renamed them). Build: make (pdflatex, bibtex, pdflatex x2).
+\documentclass[10pt,journal,compsoc]{IEEEtran}
+
+\ifCLASSOPTIONcompsoc
+  \usepackage[nocompress]{cite}
+\else
+  \usepackage{cite}
+\fi
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\sisetup{detect-all,range-phrase=--,range-units=single}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{A Back-of-the-Envelope Model of the Per-Step Latency of Sparse Attention Serving on a Memory-on-Logic 3D Chip}
+
+\author{Bowen~Wang and Chi~Zhang%
+\IEEEcompsocitemizethanks{\IEEEcompsocthanksitem B.~Wang and C.~Zhang are with the Integrated Systems Laboratory, ETH Z\"urich, Switzerland.\protect\\
+E-mail: \{bowwang, chizhang\}@iis.ee.ethz.ch}%
+\thanks{Working draft, December 2026. Numbers are from the cycle-level model of the QuantSparse3D project; they will be updated as the design evolves.}}
+
+\markboth{QuantSparse3D working draft, December 2026}%
+{Wang and Zhang: A Back-of-the-Envelope Model of the Per-Step Latency of Sparse Attention Serving}
+
+\IEEEcompsoctitleabstractindextext{%
+\begin{abstract}
+We write down the simplest latency model that captures what a memory-on-logic 3D chip can promise for one decode step of sparse attention, and we use it to state the design goal: the step latency should be set by the serving rate of the stacked memory channels and by nothing else. The model has three factors. The per-job latency is the time one owner cluster needs to deliver one query's share of key and value rows through its channel; it is the data volume over the smaller of the channel rate and the tile's inbound lane, divided by a channel efficiency that depends on the access locality of the selection. The step latency multiplies the per-job latency by the number of queries served in the step and by the workload skew, the ratio of the busiest owner's rows to the mean, which depends on the striping block and the distribution of the selected entries over the channels. Two assumptions make the model an ideal rather than a prediction: the pipeline keeps enough jobs in flight to hide the per-job chain latency, and the control path costs nothing. For the chip we simulate, 64 clusters with one HBM2E-class channel each, a 512-bit lane, 128-element FP16 entries and 4096 selected tokens per query, the model gives \SI{0.56}{\micro\second} per job at full channel use, \SI{0.70}{\micro\second} at \SI{80}{\percent} efficiency, and \SIrange{48}{54}{\micro\second} per step of 64 queries with the measured skew; the cycle-level model today reaches 66 to \SI{75}{\percent} of that ideal, and the model says which factors account for the rest.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Sparse attention, long-context inference, memory-on-logic, 3D-stacked DRAM, latency model, load balance.
+\end{IEEEkeywords}}
+
+\maketitle
+\IEEEdisplaynotcompsoctitleabstractindextext
+\IEEEpeerreviewmaketitle
+
+\section{Introduction}\label{sec:introduction}
+
+\IEEEPARstart{S}{parse} attention replaces the dense read of a long context by the read of a few thousand selected entries per query~\cite{lsa2026}. On a chip where every compute cluster carries its own slice of DRAM stacked on top of it, those entries are spread over the channels, each cluster serves the rows it owns, and the serving rate of the channels is the physical limit of a decode step. This note writes that limit down as a model with few parameters, so that every measured gap can be attributed to one of them, and so that the goal of the design work can be stated in one sentence: \emph{the step latency should be set solely by the channel serving rate.}
+
+The model is deliberately coarse. It does not describe the network, the engines or the control core; it names the conditions under which they do not matter, and leaves their cost to the measurements that check whether those conditions hold.
+
+\section{System and Workload}\label{sec:system}
+
+The chip is a mesh of $C$ clusters. Every cluster is a tile with a DRAM channel stacked on it, served at a rate $R_\text{ch}$ (bytes per second), and a network interface through which data enters the cluster at $W$ bits per cycle at the clock $f$. The key and value cache is striped over the channels in blocks of $b$ tokens, so that neighbouring tokens sit on neighbouring channels. A token's entry is $d$ elements of $E$ bits for its key row and the same for its value row; the latent form of the cache we use~\cite{lsa2026} shares one selection list and one pair of rows among all heads, so the head count does not enter the data volume.
+
+A decode step serves $Q$ queries at once. Every query selects $K$ tokens, which fall on the channels according to the striping; the cluster that owns a channel is the \emph{owner} of those entries and computes the partial attention of the query over them, while the \emph{requester} merges the partials. On average an owner serves
+\begin{equation}
+\bar N = \frac{K}{C}
+\end{equation}
+tokens per query, and the busiest owner serves $S\,\bar N$, where the \emph{skew}
+\begin{equation}
+S = \frac{\max_o N_o}{\bar N} \ge 1
+\label{eq:skew}
+\end{equation}
+is set by the selection pattern, the striping block $b$ and the distribution strategy, and is measured offline from the selection lists.
+
+\section{The Per-Job Latency}\label{sec:job}
+
+A \emph{job} is one query's share at one owner: $N$ tokens, both rows each, hence
+\begin{equation}
+B_\text{job} = 2\,N\,d\,\frac{E}{8} \quad \text{bytes.}
+\label{eq:bytes}
+\end{equation}
+Two rates bound its delivery: the tile's inbound lane, $W f / 8$ bytes per second, and the channel, $R_\text{ch}$. The ideal per-job latency is the data volume over the smaller of the two,
+\begin{equation}
+T^\text{ideal}_\text{job} = \frac{B_\text{job}}{\min\left(W f / 8,\; R_\text{ch}\right)} .
+\label{eq:ideal}
+\end{equation}
+When the lane is the tighter bound this is $2 N d E / W$ cycles; when the channel is, as in our system, it is $B_\text{job} / R_\text{ch}$.
+
+A channel does not deliver its peak on a scattered access pattern. Every DRAM row activation costs time in which no data moves, so the useful fraction of the channel's time, the \emph{channel efficiency} $\eta$, falls with the number of activations per entry, which in turn is a function of the locality $\ell$ of the selection on the channel (how many selected entries share a DRAM row, which the striping block $b$ changes directly). We keep $\eta$ as a measured function of that locality rather than a constant:
+\begin{equation}
+T_\text{job} = \frac{T^\text{ideal}_\text{job}}{\eta(\ell)} , \qquad 0 < \eta(\ell) \le 1 .
+\label{eq:job}
+\end{equation}
+
+\section{The Step Latency}\label{sec:step}
+
+An owner serves one job per query of the step, and the step ends when the slowest owner ends. With the skew of~\eqref{eq:skew}, the latency of one step is
+\begin{equation}
+T_\text{step} = S \cdot Q \cdot T_\text{job} + T_\text{fixed} ,
+\label{eq:step}
+\end{equation}
+where $T_\text{fixed}$ collects what does not scale with the rows: the sending of the headers, the final merge of a query, and the ramp during which not every channel is active. The design goal is the limit $T_\text{fixed} \to 0$ with $S$ and $\eta$ as close to one as the striping and the distribution allow:
+\begin{equation}
+T_\text{step} \;\to\; S\, Q\, \frac{2 \bar N d E / 8}{\eta(\ell)\, R_\text{ch}} .
+\label{eq:goal}
+\end{equation}
+
+\subsection{Assumptions}
+
+Equation~\eqref{eq:goal} is an ideal, not a prediction, because it rests on three assumptions that the hardware and the dataflow have to earn.
+
+\begin{enumerate}
+\item \emph{Enough jobs in flight.} A job's rows are requested, land, pass through the score and output computations and free their buffer only after a chain latency $T_\text{chain}$ that is several times $T_\text{job}$. The channel stays busy only if the owner keeps
+\begin{equation}
+J \ge \left\lceil \frac{T_\text{chain}}{T_\text{job}} \right\rceil
+\label{eq:depth}
+\end{equation}
+jobs, or rather batches of rows, in flight at once. The depth is bounded by the landing buffers in the cluster's local memory and by the job contexts of the control path.
+\item \emph{The control path costs nothing.} The owner's control core sets up every job; if its time per job exceeds $T_\text{job}$, the pitch of the jobs is the control core's, not the channel's.
+\item \emph{The average owner is the busiest owner.} Equation~\eqref{eq:step} already carries $S$; the assumption is that $S$ is measured on the real selection and the real striping, not taken as one.
+\end{enumerate}
+
+\section{Worked Example}\label{sec:example}
+
+Table~\ref{tab:params} lists the system we simulate: an $8 \times 8$ mesh with one HBM2E-class channel per cluster, a 512-bit lane at \SI{1}{\giga\hertz}, 128-element FP16 entries, and the decode setting of~\cite{lsa2026} with $K = 4096$ selected tokens per query and $Q = 64$ queries per step.
+
+\begin{table}[!t]
+\caption{Parameters of the worked example.}
+\label{tab:params}
+\centering
+\begin{tabular}{@{}llr@{}}
+\toprule
+symbol & meaning & value \\
+\midrule
+$C$ & clusters, one stacked channel each & 64 \\
+$R_\text{ch}$ & channel serving rate & \SI{57.6}{\giga\byte\per\second} \\
+$W$, $f$ & inbound lane width, clock & 512 bit, \SI{1}{\giga\hertz} \\
+$d$, $E$ & elements per row, bits per element & 128, 16 (FP16) \\
+$K$ & selected tokens per query & 4096 \\
+$\bar N$ & tokens per owner and query & 64 \\
+$Q$ & queries per step & 64 \\
+$b$ & striping block (tokens per channel) & 8 (16 before) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Per Job}
+By~\eqref{eq:bytes} a job moves $2 \times 64 \times 128 \times 2 = \SI{32}{\kibi\byte}$. Through the lane that is $2 \times 64 \times 128 \times 16 / 512 = 512$ cycles, \SI{0.50}{\micro\second}; through the channel, which is the tighter bound here, \SI{0.556}{\micro\second}~\eqref{eq:ideal}. With the channel efficiency measured where the channel is the only limit, $\eta \approx 0.8$ at 16-token blocks, the per-job latency is \SI{0.70}{\micro\second}~\eqref{eq:job}.
+
+\subsection{Per Step}
+With $Q = 64$ queries and no skew, \SI{44.5}{\micro\second}. The measured skew (Table~\ref{tab:skew}) at 8-token blocks is $S = 1.08$ on a selection of independent queries (the \emph{uniform} list) and $S = 1.22$ on a selection in which the queries share topics (the \emph{convoy} list), giving \SI{48}{\micro\second} and \SI{54}{\micro\second} per step by~\eqref{eq:step} with $T_\text{fixed} = 0$.
+
+\subsection{Where the Implementation Stands}
+The cycle-level model of the chip, with the dataflow of December 2026 (a hardware job queue, command templates, 8-token blocks, no cluster grouping), serves the same step in \SI{73}{\micro\second} on either list: \SI{66}{\percent} of the ideal on the uniform list and \SI{74}{\percent} on the convoy list. The model attributes the gap to the three assumptions: the control core still sets a job pitch of \SI{0.87}{\micro\second} against the \SI{0.70}{\micro\second} of~\eqref{eq:job} (assumption 2), the busiest owners of the convoy list ran out of landing buffers before they ran out of channel (assumption 1), and the channels are active for only \SIrange{80}{90}{\percent} of the window ($T_\text{fixed}$).
+
+\begin{table}[!t]
+\caption{Measured skew $S$ and locality cost by striping block, from the selection lists and the simulated channels.}
+\label{tab:skew}
+\centering
+\begin{tabular}{@{}lccc@{}}
+\toprule
+striping block $b$ & 16 tokens & 8 tokens & 4 tokens \\
+\midrule
+$S$, uniform list & 1.11 & 1.08 & 1.04 \\
+$S$, convoy list & 1.65 & 1.22 & 1.12 \\
+activations per entry, uniform & 0.48 & $\approx$1.0 & --- \\
+activations per entry, convoy & 0.36 & 0.80 & 1.75 \\
+step rate, convoy (GB/s) & 1488 & 1830 & 1784 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The last two rows of Table~\ref{tab:skew} show the trade that $\eta(\ell)$ and $S(b)$ make against each other: halving the block evens the owners but doubles the activations per entry, and at 4 tokens the locality cost already outweighs the remaining balance. Fig.~\ref{fig:progress} places the measured step rates of the week against the references.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{week-progress}
+\caption{The loaded $8 \times 8$ chip, 64 queries per step, rate of rows read over the step, through the changes of one week; hatched, two references that use cluster grouping. The dotted line is the sum of the channels' peak rates.}
+\label{fig:progress}
+\end{figure}
+
+\section{What the Model Asks of the Design}\label{sec:discussion}
+
+Read backwards, \eqref{eq:goal} is a list of what the design has to deliver.
+
+\emph{Make the channel the only limit.} The lane must be at least as fast as the channel, which holds for one stream per tile; any scheme that sends two full-rate streams through one lane, such as grouping neighbouring owners, lowers $\min(Wf/8, R_\text{ch})$ unless the lane is widened or doubled.
+
+\emph{Keep $\eta$ high.} The striping block is the knob: coarser blocks keep more selected entries in one DRAM row, finer blocks even the owners. Table~\ref{tab:skew} says the product $\eta / S$ peaks at 8 tokens for both lists on this chip, and the peak will move with the selection pattern and the DRAM page.
+
+\emph{Keep $S$ low.} Beyond the striping, a distribution strategy that lets a requester hand part of a heavy owner's rows to a light neighbour (the chiplet-scale analogue is the cache balancing of~\cite{l2c2}) lowers $S$ at the price of one hop and one more partial to merge; it pays only once the heavy owners are at the channel's limit, which~\eqref{eq:depth} must be satisfied for first.
+
+\emph{Satisfy~\eqref{eq:depth} and take the control core out.} The buffers in local memory, the number of job contexts and the cost of the control path are the quantities the rest of the project measures and reduces; the model says when they are small enough, namely when the measured step approaches~\eqref{eq:goal}.
+
+\section{Conclusion}
+
+Three factors, the per-job data volume over the channel rate, a channel efficiency set by the access locality, and a skew set by the striping and the distribution, bound the step latency of sparse attention serving on a memory-on-logic chip. For our chip the bound is \SIrange{48}{54}{\micro\second} per step of 64 queries, and the implementation stands at 66 to \SI{75}{\percent} of it; the three stated assumptions name the work that remains.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
