@@ -1,0 +1,9 @@
+# build leftovers of the LaTeX drafts (the PDFs are committed)
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
