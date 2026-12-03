@@ -1720,3 +1720,9 @@ What the sweep says, in the order the user asked:
 Decision for the user: with the kept kernel the striping block should be 4 tokens (the peak on both lists) or 8 (within 1-3 %
 of it with half the activations); the pair gather is correct and halves the page openings but needs a deeper landing pipeline
 to pay off above the memory-bound corner.
+
+**Four landing slots with the pair gather** (stage `step9_stripe_pair_slots_8x8`, 2026-12-03 21:30; `ndesc=4` on the same
+hardware): uniform 8 tokens 1458 → 1488 GB/s, 4 tokens 1504 → 1507; convoy 8 tokens 1511 → 1445, 4 tokens 1537 → 1566. The
+fourth slot moves the pair gather by −4 to +2 %, far from the kept kernel's 1610-1667, so the per-batch chain is not what the
+pair gather loses on; the mean request latency (485-497 ns for 512 B) and the channel queue are unchanged by the slot. Coarse-
+marker twins of the kept kernel and the pair gather (uniform, 8 tokens; stage `step9_trace_pair_8x8`) run next for the Gantt.
