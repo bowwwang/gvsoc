@@ -1649,3 +1649,74 @@ one block with V rows of another. Equal batches need the list laid out as all K 
 `exp2.py` and the kernel's V pointer), about two hours of work; parked pending the user's decision, since the fourth slot gave
 only +1-3 % and the 8-token striping already took the convoy's heavy owners from 1.65x to 1.22x the mean.
 
+
+### Step 9, the striping question: 16 / 8 / 4 / 2 / 1-token blocks on the 8x8, the kept kernel and the pair gather (2026-12-03)
+
+The user's refocus of 2026-12-03: one question at a time, the first being how the KV striping block changes the workload skew,
+the aggregate DRAM throughput and the access locality, on the 8x8 at 64 requesters, uniform and convoy lists, with the kept
+kernel of the end of step 8 (no job FIFO, no command templates: the clean baseline). The same day the user proposed the
+**pair gather**: a gather descriptor with two destinations that reads a token's K and V rows (adjacent in the channel, 512 B)
+as one element and lands the halves in the K area and the V area of the landing slot, one descriptor per batch instead of a
+K and a V one (model: `dmdstb` + `dmcpyi` config bit 3, the middle-end's second destination counter, two write bursts per
+read burst, the local-memory backend's chunk continuing at the next burst; kernel flag `pair_gather`; KB step-9 note §11).
+Both kernels ran the same ten striping points on one hardware build (the pair gather is dormant without its flag).
+
+Two defects surfaced on the way (KB §11.2, §11.4): the unit-1 commit had left the engines' scoreboard event wiring inside the
+job-FIFO branch, so every build without the FIFO hung at its first scoreboard wait (the first ten-point sweep was lost; the
+12-02 results all had the FIFO and stand), and the gather engine refused an index stream starting inside a 64-bit word, which
+the kept kernel's V descriptor produces at 1-token striping (odd token counts per batch); the engine now reads the word and
+skips the leading lane.
+
+**Result** (`stage9_table_..._baseline-vs-pair-gather-stripe16-8-4-2-1.txt`, the chart
+`stage9_chart_..._baseline-vs-pair-gather-stripe16-8-4-2-1.png`, the per-channel maps
+`stage9_heatmap_8x8-3D_MulticastQuery_{uniform,convoy}_64req-baseline-vs-pair-gather-stripe16-8-4-2-1.png` and the channel
+table `..._-channels.txt`). S = the offline skew of the selection lists under the striping (busiest channel's rows over the
+mean, 64 queries); act/entry = DRAM row activations per gathered 256 B entry; the latency is per request (256 B for the kept
+kernel, 512 B for the pair gather); all 20 points pass the attention check.
+
+| list | block | skew S | kept: GB/s | static bound | act/entry | mesh B per useful B | row latency ns | channel queue | check | pair gather: GB/s | static bound | act/entry | mesh B per useful B | request latency ns | channel queue | check |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| uniform | 16 | 1.107 | 1599 | 1697 | 0.49 | 0.41 | 402 | 13.2 | yes | 1486 | 1697 | 0.33 | 0.41 | 497 | 11.2 | yes |
+| uniform | 8 | 1.075 | 1610 | 1811 | 0.95 | 0.41 | 397 | 15.6 | yes | 1458 | 1811 | 0.57 | 0.41 | 488 | 12.5 | yes |
+| uniform | 4 | 1.039 | 1624 | 1846 | 1.82 | 0.41 | 407 | 18.1 | yes | 1504 | 1846 | 0.98 | 0.41 | 494 | 14.6 | yes |
+| uniform | 2 | 1.019 | 1542 | 1960 | 3.47 | 0.41 | 535 | 28.2 | yes | 1480 | 1960 | 1.76 | 0.41 | 524 | 16.3 | yes |
+| uniform | 1 | 1.012 | 1187 | 1979 | 5.34 | 0.41 | 1052 | 47.1 | yes | 1462 | 1979 | 2.67 | 0.41 | 585 | 21.4 | yes |
+| convoy | 16 | 1.652 | 1395 | 1323 | 0.33 | 0.42 | 384 | 10.1 | yes | 1303 | 1323 | 0.19 | 0.42 | 466 | 8.1 | yes |
+| convoy | 8 | 1.220 | 1617 | 1810 | 0.76 | 0.41 | 403 | 14.5 | yes | 1511 | 1810 | 0.41 | 0.41 | 497 | 11.6 | yes |
+| convoy | 4 | 1.119 | 1667 | 1869 | 1.71 | 0.41 | 398 | 18.1 | yes | 1537 | 1869 | 0.87 | 0.41 | 485 | 14.6 | yes |
+| convoy | 2 | 1.073 | 1534 | 1906 | 3.37 | 0.41 | 537 | 27.3 | yes | 1539 | 1906 | 1.69 | 0.41 | 503 | 16.8 | yes |
+| convoy | 1 | 1.055 | 1154 | 1931 | 5.35 | 0.41 | 1072 | 47.1 | yes | 1377 | 1931 | 2.68 | 0.41 | 606 | 20.1 | yes |
+
+| list | block | kernel | window us | channel used/available over the window, mean / max | while active, mean / max |
+|---|---|---|---|---|---|
+| uniform | 16 | kept | 84 | 43 / 48 % | 54 / 65 % |
+| uniform | 4 | kept | 83 | 44 / 46 % | 55 / 64 % |
+| uniform | 1 | kept | 113 | 32 / 33 % | 38 / 41 % |
+| uniform | 1 | pair gather | 92 | 40 / 40 % | 49 / 61 % |
+| convoy | 16 | kept | 96 | 38 / 63 % | 52 / 74 % |
+| convoy | 4 | kept | 81 | 45 / 51 % | 57 / 68 % |
+| convoy | 1 | kept | 116 | 31 / 33 % | 37 / 41 % |
+| convoy | 1 | pair gather | 97 | 37 / 39 % | 46 / 59 % |
+
+What the sweep says, in the order the user asked:
+1. **Skew.** The offline skew falls from 1.11 to 1.01 (uniform) and from 1.65 to 1.05 (convoy) between 16- and 1-token blocks.
+   The measured window follows it only down to 4 tokens: the convoy's window shrinks from 96 to 81 us (+20 % rate) while the
+   uniform list, nearly even already, gains 1.5 %. Below 4 tokens the balance gain is used up (S 1.04 → 1.01) and the locality
+   cost takes over.
+2. **Aggregate DRAM throughput.** The kept kernel peaks at 4 tokens on both lists (uniform 1624, convoy 1667 GB/s), is within
+   1-3 % of that at 8 and 16 (uniform) or 8 (convoy), loses 5-8 % at 2 tokens and 27-31 % at 1 token (1187 / 1154): there the
+   channel queue is 47 deep and a row takes 1050 ns, i.e. the DRAM is the wall. Down to 2 tokens the busiest channel is used
+   at most 65-74 % of its peak while active (mean 52-57 %): the channels are not the limit at 16-4 tokens, the owners'
+   pipeline is (the landing-slot chain, as in the convoy trace of 12-02).
+3. **Locality.** Activations per entry double with every halving of the block: 0.49 / 0.95 / 1.82 / 3.47 / 5.34 (uniform) and
+   0.33 / 0.76 / 1.71 / 3.37 / 5.35 (convoy); the row latency is flat (385-405 ns) down to 4 tokens, +33 % at 2, +160 % at 1.
+   The pair gather halves the activations at every block (0.19-0.33 at 16 tokens, 2.67 at 1 token) and halves the requests.
+4. **Pair gather.** It costs 4-9 % at 16 / 8 / 4 tokens on both lists although the channels open half the pages: the score
+   GEMM now waits for the whole batch (K and V land together), the chain per batch is longer, and with three landing slots
+   the owner's window grows 6-8 % while core 0's open time falls 10 % (fewer descriptors). It is level at 2 tokens and wins
+   19-23 % at 1 token, where the kept kernel is memory-bound. The predicted remedy, a fourth landing slot, is the next probe
+   (stage `step9_stripe_pair_slots_8x8`, running).
+
+Decision for the user: with the kept kernel the striping block should be 4 tokens (the peak on both lists) or 8 (within 1-3 %
+of it with half the activations); the pair gather is correct and halves the page openings but needs a deeper landing pipeline
+to pay off above the memory-bound corner.
