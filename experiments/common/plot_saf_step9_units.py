@@ -63,11 +63,11 @@ def unit2(ax):
     box(ax, 3.3, 3.0, 2.6, 1.9, 'command templates\nin local memory, 33 words\nper batch (19 constant,\n14 written per batch)', fc='#e3f0e3', fs=5.4)
     box(ax, 6.6, 2.4, 1.6, 1.6, 'fetch\nunit', fc='#e3f0e3', fs=6)
     box(ax, 8.5, 3.3, 1.4, 0.8, 'matrix', fs=5.6); box(ax, 8.5, 2.1, 1.4, 0.8, 'transpose', fs=5.6)
-    arrow(ax, (2.7, 3.8), (3.3, 3.8), GREEN, text='14 words', ty=4.3, tx=3.0, fs=5.4)
+    arrow(ax, (2.7, 3.8), (3.3, 3.8), GREEN, text='14 words', ty=4.25, tx=2.15, fs=5.4)
     arrow(ax, (2.7, 2.6), (6.6, 2.6), GREEN, text='1 pointer write', tx=4.6, ty=2.15, fs=5.4)
-    arrow(ax, (5.9, 4.0), (6.6, 3.8), BLUE, text='fetch 33 words', ty=4.55, tx=6.35, fs=5.2)
+    arrow(ax, (5.9, 4.0), (6.6, 3.8), BLUE, text='fetch\n33 words', ty=3.35, tx=6.2, fs=5.0)
     arrow(ax, (8.2, 3.5), (8.5, 3.7), BLUE); arrow(ax, (8.2, 2.9), (8.5, 2.5), BLUE)
-    ax.text(8.9, 4.7, 'writes the registers\nitself, 4 per cycle', fontsize=5.2, color=BLUE, ha='center')
+    ax.text(8.9, 1.5, 'the unit writes the\nregisters itself,\n4 per cycle', fontsize=5.2, color=BLUE, ha='center', va='top')
     ax.text(0.2, -0.6, 'measured: per-batch cost on core 0 0.147 -> 0.078 us; 8x8 uniform 1755 -> 1835 (+4.5 %), convoy level', fontsize=5.8, color=GREEN, va='bottom')
 
 
