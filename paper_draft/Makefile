@@ -2,7 +2,7 @@
 # /usr/sepp/bin fails on a Perl module version). TeX Live 2011 with IEEEtran V1.7a.
 #   make            builds every draft
 #   make clean      removes the auxiliary files (keeps the PDFs)
-DOCS = latency_model
+DOCS = sparse_attention_serving_3d_softhier
 PDFS = $(DOCS:%=%.pdf)
 
 all: $(PDFS)

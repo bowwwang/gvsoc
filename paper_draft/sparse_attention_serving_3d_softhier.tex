@@ -1,0 +1,144 @@
+%% Sparse Attention Serving on 3D SoftHier -- paper skeleton. Only the latency-model section is written (the back-of-the-envelope
+%% discussion of 2026-12-03); the other sections are placeholders. IEEE Computer Society journal layout after the Overleaf
+%% "IEEE Advanced Demo Template for Computer Science Journals", with the macro names of the installed IEEEtran V1.7a
+%% (\IEEEcompsoctitleabstractindextext, \IEEEdisplaynotcompsoctitleabstractindextext). Build: make.
+\documentclass[10pt,journal,compsoc]{IEEEtran}
+
+\ifCLASSOPTIONcompsoc
+  \usepackage[nocompress]{cite}
+\else
+  \usepackage{cite}
+\fi
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\sisetup{detect-all,range-phrase=--,range-units=single}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{Sparse Attention Serving on 3D SoftHier}
+
+\author{Bowen~Wang and Chi~Zhang%
+\IEEEcompsocitemizethanks{\IEEEcompsocthanksitem B.~Wang and C.~Zhang are with the Integrated Systems Laboratory, ETH Z\"urich, Switzerland.\protect\\
+E-mail: \{bowwang, chizhang\}@iis.ee.ethz.ch}%
+\thanks{Working draft, December 2026. Numbers are from the cycle-level model of the QuantSparse3D project.}}
+
+\markboth{QuantSparse3D working draft, December 2026}%
+{Wang and Zhang: Sparse Attention Serving on 3D SoftHier}
+
+\IEEEcompsoctitleabstractindextext{%
+\begin{abstract}
+To be written.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Sparse attention, long-context inference, memory-on-logic, 3D-stacked DRAM, SoftHier.
+\end{IEEEkeywords}}
+
+\maketitle
+\IEEEdisplaynotcompsoctitleabstractindextext
+\IEEEpeerreviewmaketitle
+
+\section{Introduction}\label{sec:introduction}
+To be written.
+
+\section{Background and Related Work}\label{sec:background}
+To be written.
+
+\section{3D SoftHier}\label{sec:system}
+To be written.
+
+\section{The Serving Dataflow}\label{sec:dataflow}
+To be written.
+
+\section{A Latency Model of One Decode Step}\label{sec:model}
+
+This section records the back-of-the-envelope model that sets the goal of the design work: the latency of one decode step should be set solely by the serving rate of the stacked memory channels.
+
+\subsection{Setting and Symbols}
+
+The chip is a mesh of $C$ clusters, each a tile with a DRAM channel stacked on it that serves $R_\text{ch}$ bytes per second, and a network interface through which data enters the cluster at $W$ bits per cycle at the clock $f$. The key and value cache is striped over the channels in blocks of $b$ tokens. A token's entry is $d$ elements of $E$ bits for its key row and the same for its value row; in the latent form of the cache we use~\cite{lsa2026}, one selection list and one pair of rows serve all heads. A decode step serves $Q$ queries, each selecting $K$ tokens; the cluster owning a channel (the \emph{owner}) computes the partial attention over its entries, and the \emph{requester} merges the partials. On average an owner serves $\bar N = K / C$ tokens per query; the busiest serves $S \bar N$, with the \emph{skew}
+\begin{equation}
+S = \frac{\max_o N_o}{\bar N} \ge 1 ,
+\label{eq:skew}
+\end{equation}
+set by the selection pattern, the striping block $b$ and the distribution of the selected entries over the channels, and measured offline from the selection lists.
+
+\subsection{Per-Job Latency}
+
+A \emph{job} is one query's share at one owner: $N$ tokens, both rows each,
+\begin{equation}
+B_\text{job} = 2\,N\,d\,\frac{E}{8} \quad \text{bytes.}
+\label{eq:bytes}
+\end{equation}
+Its delivery is bounded by the tile's inbound lane, $W f / 8$ bytes per second, and by the channel, $R_\text{ch}$; the ideal per-job latency is the volume over the smaller of the two,
+\begin{equation}
+T^\text{ideal}_\text{job} = \frac{B_\text{job}}{\min\left(W f / 8,\; R_\text{ch}\right)} ,
+\label{eq:ideal}
+\end{equation}
+which is $2 N d E / W$ cycles when the lane binds and $B_\text{job} / R_\text{ch}$ when the channel does. A channel does not deliver its peak on a scattered pattern: every DRAM row activation costs time in which no data moves, so the useful share of the channel's time, the \emph{channel efficiency} $\eta$, falls with the activations per entry, itself a function of the access locality $\ell$ of the selection on the channel (which the striping block $b$ changes directly). We keep $\eta$ a measured function of that locality rather than a constant:
+\begin{equation}
+T_\text{job} = \frac{T^\text{ideal}_\text{job}}{\eta(\ell)} , \qquad 0 < \eta(\ell) \le 1 .
+\label{eq:job}
+\end{equation}
+
+\subsection{Step Latency and the Design Goal}
+
+An owner serves one job per query of the step, and the step ends with the slowest owner:
+\begin{equation}
+T_\text{step} = S \cdot Q \cdot T_\text{job} + T_\text{fixed} ,
+\label{eq:step}
+\end{equation}
+where $T_\text{fixed}$ collects what does not scale with the rows (the headers, the final merges, the ramp during which not every channel is active). The design goal is the limit $T_\text{fixed} \to 0$ with $S$ and $\eta$ as close to one as the striping and the distribution allow:
+\begin{equation}
+T_\text{step} \;\to\; S\, Q\, \frac{2 \bar N d E / 8}{\eta(\ell)\, R_\text{ch}} .
+\label{eq:goal}
+\end{equation}
+Equation~\eqref{eq:goal} is an ideal, not a prediction. It rests on three assumptions the hardware and the dataflow have to earn: (1) \emph{enough jobs in flight}: a job's rows are requested, land, pass the score and output computations and free their buffer only after a chain latency $T_\text{chain}$ of several $T_\text{job}$, so the owner must keep $J \ge \lceil T_\text{chain} / T_\text{job} \rceil$ batches in flight, which the landing buffers and the job contexts bound; (2) \emph{the control path costs nothing}: if the control core's time per job exceeds $T_\text{job}$, the job pitch is the core's, not the channel's; (3) \emph{the skew is measured}, on the real selection and the real striping, not taken as one.
+
+\subsection{Worked Example}
+
+Table~\ref{tab:model} lists our system: an $8 \times 8$ mesh with one HBM2E-class channel per cluster, a 512-bit lane at \SI{1}{\giga\hertz}, 128-element FP16 entries, and the decode setting of~\cite{lsa2026} with $K = 4096$ and $Q = 64$. A job moves $2 \times 64 \times 128 \times 2 = \SI{32}{\kibi\byte}$: $2 \times 64 \times 128 \times 16 / 512 = 512$ cycles, \SI{0.50}{\micro\second}, through the lane, and \SI{0.556}{\micro\second} through the channel, the tighter bound~\eqref{eq:ideal}. With the channel efficiency measured where the channel is the only limit, $\eta \approx 0.8$ at 16-token blocks, the per-job latency is \SI{0.70}{\micro\second}~\eqref{eq:job}. Per step of 64 queries that is \SI{44.5}{\micro\second} without skew; with the measured skew at 8-token blocks, $S = 1.08$ on a selection of independent queries (\emph{uniform}) and $S = 1.22$ on a selection in which the queries share topics (\emph{convoy}), \SI{48}{\micro\second} and \SI{54}{\micro\second} by~\eqref{eq:step} with $T_\text{fixed} = 0$. The cycle-level model with the dataflow of December 2026 serves the same step in \SI{73}{\micro\second} on either list, 66 and \SI{74}{\percent} of the ideal; the model attributes the gap to the three assumptions: a control-core pitch of \SI{0.87}{\micro\second} against the \SI{0.70}{\micro\second} of~\eqref{eq:job}, landing buffers that ran out before the channel did on the convoy list's busiest owners, and channels active for \SIrange{80}{90}{\percent} of the window. The last rows of Table~\ref{tab:model} show the trade that $\eta(\ell)$ and $S(b)$ make against each other: halving the striping block evens the owners but doubles the activations per entry, and on this chip the product peaks at 8 tokens for both lists.
+
+\begin{table}[!t]
+\caption{The worked example: parameters, and the measured skew and locality cost by striping block.}
+\label{tab:model}
+\centering
+\begin{tabular}{@{}lr@{}}
+\toprule
+parameter & value \\
+\midrule
+$C$ clusters, one stacked channel each & 64 \\
+$R_\text{ch}$ channel serving rate & \SI{57.6}{\giga\byte\per\second} \\
+$W$, $f$ inbound lane width, clock & 512 bit, \SI{1}{\giga\hertz} \\
+$d$, $E$ elements per row, bits per element & 128, 16 (FP16) \\
+$K$, $Q$ selected tokens per query, queries per step & 4096, 64 \\
+$\bar N$ tokens per owner and query & 64 \\
+\bottomrule
+\end{tabular}
+
+\vspace{1ex}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+striping block $b$ & 16 tokens & 8 tokens & 4 tokens \\
+\midrule
+$S$, uniform list & 1.11 & 1.08 & 1.04 \\
+$S$, convoy list & 1.65 & 1.22 & 1.12 \\
+activations per entry, convoy & 0.36 & 0.80 & 1.75 \\
+step rate, convoy (GB/s) & 1488 & 1830 & 1784 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Evaluation}\label{sec:evaluation}
+To be written.
+
+\section{Conclusion}\label{sec:conclusion}
+To be written.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
