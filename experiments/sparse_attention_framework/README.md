@@ -1726,3 +1726,18 @@ hardware): uniform 8 tokens 1458 → 1488 GB/s, 4 tokens 1504 → 1507; convoy 8
 fourth slot moves the pair gather by −4 to +2 %, far from the kept kernel's 1610-1667, so the per-batch chain is not what the
 pair gather loses on; the mean request latency (485-497 ns for 512 B) and the channel queue are unchanged by the slot. Coarse-
 marker twins of the kept kernel and the pair gather (uniform, 8 tokens; stage `step9_trace_pair_8x8`) run next for the Gantt.
+
+**Where the pair gather loses: the marker twins** (stage `step9_trace_pair_8x8`, uniform at 8 tokens, coarse markers;
+`stage9_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-{baseline,pair-gather}-stripe8.png`; the twins reproduce the
+unmarked points: 1594 and 1489 GB/s). The sum of an owner's job spans is 112 us with the kept kernel and 144 us with the pair
+gather (+29 %, 1.75 → 2.25 us per job) for a window of 84 → 90 us; RedMule is ~30 % busy in both, core 0's open time falls,
+the gather engine's issue intervals stay at 2-3 ns and its idle share inside its span rises from 71-75 % to 87-89 % (it
+issues one descriptor per batch and waits longer). A job on the uniform list is one batch of ~64 tokens: with the kept
+kernel the score GEMM starts when the K rows (16 KiB, ~0.5 us) have landed and the V rows land under it; with the pair
+gather it starts when all 32 KiB have landed, ~0.5 us later, which is the +0.5 us of job span. The job contexts (four) and
+the landing slots (three, four tried) do not bind; what does is the two-deep buffering between the score GEMM and the back
+GEMM (S^T, P and V^T by batch parity): batch g's score GEMM waits for softmax(g-2), so a longer front-to-back chain idles
+the pipeline directly. Two kernel-side refinements for the user's decision: (a) the score GEMM in two halves (two RedMule
+commands per batch, the first on the tokens landed first; one more command per batch, which unit 2 makes cheap), so the
+chain regains its overlap while the pages stay halved; (b) three- or four-deep S^T / P / V^T buffers (V^T is 24 KiB per
+depth; 52 KiB of local memory is free with three slots).
