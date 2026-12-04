@@ -71,6 +71,10 @@ def sequences_by_placement(m, pair, layout, placement, seed=0):
     n_blocks = -(-total // b)
     if placement == 'random':
         perm = np.random.default_rng(seed).permutation(n_blocks); chan = perm % nch
+    elif placement == 'permuted-rounds':             # the user's scheme (2026-12-04): every round of 64 consecutive blocks is
+        rng = np.random.default_rng(seed)              # dealt to the 64 channels in a fresh random order, one block per channel
+        n_rounds = -(-n_blocks // nch)
+        chan = np.concatenate([rng.permutation(nch) for _ in range(n_rounds)])[:n_blocks]
     else:
         chan = np.arange(n_blocks) % nch
     order = np.argsort(chan, kind='stable'); slot = np.empty(n_blocks, dtype=np.int64)
@@ -110,7 +114,10 @@ def hit_sources(m, pair, layout, placement, seed=0):
         a = idx * tb; c = a // NODE_SPACE; local = a % NODE_SPACE; slot_, off = divmod(local, b * 512)
         return (slot_ * nch + c) * b + off // 512
     total = max(position(int(i)) for u in m['users'] for i in u['address_indices']) + 1; n_blocks = -(-total // b)
-    chan = (np.random.default_rng(seed).permutation(n_blocks) % nch) if placement == 'random' else (np.arange(n_blocks) % nch)
+    if placement == 'random': chan = np.random.default_rng(seed).permutation(n_blocks) % nch
+    elif placement == 'permuted-rounds':
+        rng = np.random.default_rng(seed); chan = np.concatenate([rng.permutation(nch) for _ in range(-(-n_blocks // nch))])[:n_blocks]
+    else: chan = np.arange(n_blocks) % nch
     order = np.argsort(chan, kind='stable'); slot = np.empty(n_blocks, dtype=np.int64)
     counts = np.bincount(chan, minlength=nch); starts = np.concatenate(([0], np.cumsum(counts)[:-1])); slot[order] = np.arange(n_blocks) - np.repeat(starts, counts)
     stats = {k: 0 for k in HIT_KINDS}
@@ -175,7 +182,7 @@ def replay(seq, window):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('runs', nargs='+'); ap.add_argument('--window', type=int, default=16); ap.add_argument('--csv', default=None)
     ap.add_argument('--layout', default='interleaved', choices=('interleaved', 'attached', 'detached8k', 'detached64k', 'detachedfar'), help='estimate another layout than the recorded one')
-    ap.add_argument('--placement', default=None, choices=('striped', 'random'), help='rebuild the jobs under this block placement (striped = the recorded round robin; random = hashed channels, seed 0)')
+    ap.add_argument('--placement', default=None, choices=('striped', 'random', 'permuted-rounds'), help='rebuild the jobs under this block placement (striped = the recorded round robin; random = hashed channels; permuted-rounds = each round of 64 blocks dealt in a fresh random order; seed 0)')
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--hit-sources', default=None, help='write the share of page accesses by what opened the page to this csv (uses --placement, default striped)')
     a = ap.parse_args(); rows = []
