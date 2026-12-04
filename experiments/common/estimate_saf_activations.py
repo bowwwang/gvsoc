@@ -14,9 +14,27 @@ from pathlib import Path
 NODE_SPACE = 0xc0000000
 
 
-def channel_sequences(m, pair):
+def relayout(a, layout, b):
+    """Channel address of a row under another layout than the interleaved one it was recorded with (same block and striping):
+    interleaved k0 v0 k1 v1 ... per block; attached k0..k(b-1) v0..v(b-1) per block; detached8k: 32 tokens' K rows in one 8 KiB
+    region, their V rows in the next (different bank-group half); detached64k: 64 KiB of K blocks, then 64 KiB of their V
+    blocks (different banks)."""
+    if layout == 'interleaved': return a
+    blk = b * 512; j, off = divmod(a, blk); m, kv = divmod(off, 512); kv //= 256
+    if layout == 'attached': return j * blk + kv * b * 256 + m * 256
+    if layout == 'detached8k':
+        per = max(1, 32 // b); S, q = divmod(j, per); return S * 16384 + kv * 8192 + q * b * 256 + m * 256
+    if layout == 'detached64k':
+        per = max(1, 256 // b); S, q = divmod(j, per); return S * 131072 + kv * 65536 + q * b * 256 + m * 256
+    if layout == 'detachedfar':                  # all K blocks, then all V blocks 16 MiB further: the same banks, other rows
+        return kv * (16 << 20) + j * b * 256 + m * 256
+    raise ValueError(layout)
+
+
+def channel_sequences(m, pair, layout='interleaved'):
     """{owner: [channel-local row addresses in issue order]}"""
     base = m['gather_base']; tb = m['token_bytes']; bk = m['batch_tokens'] // 2
+    b = int((m.get('kernel') or {}).get('stripe_block', 16) or 16)
     seq = {}
     for u in m['users']:                                        # jobs in requester order (the arrival order, approximately)
         for segs in u.get('segments', []):
@@ -27,10 +45,10 @@ def channel_sequences(m, pair):
                     nk = min(bk, ntok - b0); blk = idx[2 * b0:2 * b0 + 2 * nk]; K, V = blk[:nk], blk[nk:]
                     if pair:
                         for i in K:
-                            a = base + i * tb; s.append(a % NODE_SPACE); s.append(a % NODE_SPACE + tb)
+                            a = (base + i * tb) % NODE_SPACE; s.append(relayout(a, layout, b)); s.append(relayout(a + tb, layout, b))
                     else:
-                        for i in K: s.append((base + i * tb) % NODE_SPACE)
-                        for i in V: s.append((base + i * tb) % NODE_SPACE)
+                        for i in K: s.append(relayout((base + i * tb) % NODE_SPACE, layout, b))
+                        for i in V: s.append(relayout((base + i * tb) % NODE_SPACE, layout, b))
     return seq
 
 
@@ -66,19 +84,20 @@ def replay(seq, window):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('runs', nargs='+'); ap.add_argument('--window', type=int, default=16); ap.add_argument('--csv', default=None)
+    ap.add_argument('--layout', default='interleaved', choices=('interleaved', 'attached', 'detached8k', 'detached64k', 'detachedfar'), help='estimate another layout than the recorded one')
     a = ap.parse_args(); rows = []
     for run in a.runs:
         t0 = Path(run); m = json.loads((t0 / 'workload.json').read_text())
         pair = bool(int((m.get('kernel') or {}).get('pair_gather', 0) or 0))
         r = json.loads((t0 / 'saf.json').read_text()) if (t0 / 'saf.json').exists() else {}
-        seq = channel_sequences(m, pair); nrows = sum(len(s) for s in seq.values())
+        seq = channel_sequences(m, pair, a.layout); nrows = sum(len(s) for s in seq.values())
         est = {}
         for name, w in (('in-order', 1), (f'first-ready W={a.window}', a.window), ('first-ready W=48', 48)):
             est[name] = sum(replay(s, w) for s in seq.values()) / nrows
         meas = r.get('act_per_entry')
-        line = {'point': t0.parent.name, 'pair': pair, 'rows': nrows, 'measured': meas, **est}
+        line = {'point': t0.parent.name, 'layout': a.layout, 'pair': pair, 'rows': nrows, 'measured': meas, **est}
         rows.append(line)
-        print(f"{t0.parent.name:52s} rows {nrows:7d} measured {meas if meas is None else f'{meas:.2f}':>5} " + ' '.join(f'{k} {v:.2f}' for k, v in est.items()), flush=True)
+        print(f"{t0.parent.name:52s} {a.layout:12s} rows {nrows:7d} measured {meas if meas is None else f'{meas:.2f}':>5} " + ' '.join(f'{k} {v:.2f}' for k, v in est.items()), flush=True)
     if a.csv:
         import csv
         with open(a.csv, 'w', newline='') as f:
