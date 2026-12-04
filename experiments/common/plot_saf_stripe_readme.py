@@ -175,6 +175,37 @@ def fig_replay(out):
         fig.suptitle(title, fontsize=10)
         fig.tight_layout(); fig.savefig(out / (PRE + fname), dpi=150); plt.close(fig)
 
+def fig_group_lengths(out):
+    """Histogram of the selected groups of consecutive tokens per list: bins [2^k, 2^(k+1) - 1], all 64 queries of the step,
+    the window and the sinks excluded (they are read for every query and live elsewhere)."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.0), sharey=True)
+    for ax, (tag, (name, trace)) in zip(axes, LISTS.items()):
+        d = TRACES / trace; m = json.loads((d / 'manifest.json').read_text())
+        sel = np.load(d / 'selected.npy'); ln = np.load(d / 'lengths.npy')
+        win, sink, ctx = m['lsa']['window'], m['lsa']['sink'], m['world']['context']
+        lengths = []
+        for q in range(sel.shape[0]):
+            pos = np.sort(sel[q, :int(ln[q])]); pos = pos[pos >= 0]
+            pos = pos[~((pos >= ctx + q + 1 - win) | (pos < sink))]
+            for g in np.split(pos, np.where(np.diff(pos) != 1)[0] + 1): lengths.append(len(g))
+        lengths = np.array(lengths); kmax = int(np.floor(np.log2(lengths.max())))
+        bins = [(2 ** k, 2 ** (k + 1) - 1) for k in range(kmax + 1)]
+        counts = [int(((lengths >= lo) & (lengths <= hi)).sum()) for lo, hi in bins]
+        tokens = [int(lengths[(lengths >= lo) & (lengths <= hi)].sum()) for lo, hi in bins]
+        x = np.arange(len(bins)); c = C[name]
+        ax.bar(x, counts, color=c, width=0.7)
+        for xi, n, tk in zip(x, counts, tokens):
+            if n: ax.annotate(f'{n}\n{100 * tk / lengths.sum():.0f} %', (xi, n), textcoords='offset points', xytext=(0, 4), ha='center', fontsize=7.5, color='#333')
+        ax.set_xticks(x); ax.set_xticklabels([f'{lo}' if lo == hi else f'{lo}-{hi}' for lo, hi in bins], fontsize=8)
+        ax.set_xlabel('group length: consecutive selected tokens (bins of powers of two)'); ax.grid(True, axis='y', color='#e6e6e6', lw=0.6)
+        for s in ('top', 'right'): ax.spines[s].set_visible(False)
+        ax.set_title(f'{name} list\n{len(lengths)} groups over the 64 queries, {len(lengths) // 64} per query, {lengths.mean():.0f} tokens on average', fontsize=9.5)
+    axes[0].set_ylabel('number of groups (all 64 queries of the step)')
+    axes[0].set_ylim(0, max(a.get_ylim()[1] for a in axes) * 1.12)
+    fig.suptitle('How the 4096 selected tokens of a query are grouped into consecutive positions (window and sinks excluded);\nabove each bar: the number of groups, and the share of the selected tokens they hold', fontsize=10, y=0.995)
+    fig.tight_layout(); fig.savefig(out / 'stage9_bar_8x8-3D_MulticastQuery_uniform-convoy_64req-selected-group-lengths.png', dpi=150); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -182,7 +213,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
