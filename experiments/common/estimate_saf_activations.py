@@ -95,6 +95,53 @@ def sequences_by_placement(m, pair, layout, placement, seed=0):
     return seq, rows
 
 
+HIT_KINDS = ('miss (page opened)', 'hit: the previous request, the next token of the same block',
+             'hit: the previous request, another block of the same region', 'hit: opened earlier in the same pass',
+             'hit: opened by the other pass of the batch', 'hit: opened by an earlier batch or job')
+
+
+def hit_sources(m, pair, layout, placement, seed=0):
+    """Share of the page accesses by what opened the page (one entry per bank a row touches): a miss, or a hit on a page
+    opened by the previous request (the next token of the same block, i.e. consecutive positions, or another block of the
+    same 8 KiB region), earlier in the same pass, by the other pass of the same batch, or by an earlier batch or job."""
+    import numpy as np
+    tb = m['token_bytes']; bk = m['batch_tokens'] // 2; b = int((m.get('kernel') or {}).get('stripe_block', 16) or 16); nch = len(m['hbm_node_layout'])
+    def position(idx):
+        a = idx * tb; c = a // NODE_SPACE; local = a % NODE_SPACE; slot_, off = divmod(local, b * 512)
+        return (slot_ * nch + c) * b + off // 512
+    total = max(position(int(i)) for u in m['users'] for i in u['address_indices']) + 1; n_blocks = -(-total // b)
+    chan = (np.random.default_rng(seed).permutation(n_blocks) % nch) if placement == 'random' else (np.arange(n_blocks) % nch)
+    order = np.argsort(chan, kind='stable'); slot = np.empty(n_blocks, dtype=np.int64)
+    counts = np.bincount(chan, minlength=nch); starts = np.concatenate(([0], np.cumsum(counts)[:-1])); slot[order] = np.arange(n_blocks) - np.repeat(starts, counts)
+    stats = {k: 0 for k in HIT_KINDS}
+    for c in range(nch):
+        seq = []                                                  # (address, position, job, batch, pass)
+        for ju, u in enumerate(m['users']):
+            ts = sorted(s for s in {position(int(i)) for i in u['address_indices']} if int(chan[s // b]) == c)
+            for bi, b0 in enumerate(range(0, len(ts), bk)):
+                batch = ts[b0:b0 + bk]; addr = [(relayout(int(slot[s // b]) * b * 512 + (s % b) * 512, layout, b), s) for s in batch]
+                if pair:
+                    for a, s in addr: seq.append((a, s, ju, bi, 0)); seq.append((relayout(int(slot[s // b]) * b * 512 + (s % b) * 512 + tb, layout, b), s, ju, bi, 0))
+                else:
+                    seq += [(a, s, ju, bi, 0) for a, s in addr] + [(relayout(int(slot[s // b]) * b * 512 + (s % b) * 512 + tb, layout, b), s, ju, bi, 1) for a, s in addr]
+        open_row = {}; opener = {}; prev = None
+        for a, s, ju, bi, ps in seq:
+            region = a >> 13
+            for bank, row in banks_of(a):
+                if open_row.get(bank) == row:
+                    oj, ob, op = opener[bank]
+                    if prev is not None and region == prev[0] and prev[1:4] == (ju, bi, ps):
+                        stats[HIT_KINDS[1] if s == prev[4] + 1 or s == prev[4] else HIT_KINDS[2]] += 1
+                    elif (oj, ob, op) == (ju, bi, ps): stats[HIT_KINDS[3]] += 1
+                    elif (oj, ob) == (ju, bi): stats[HIT_KINDS[4]] += 1
+                    else: stats[HIT_KINDS[5]] += 1
+                else:
+                    stats[HIT_KINDS[0]] += 1; open_row[bank] = row; opener[bank] = (ju, bi, ps)
+            prev = (region, ju, bi, ps, s)
+    tot = sum(stats.values())
+    return {k: 100.0 * v / tot for k, v in stats.items()}
+
+
 def banks_of(a):
     """the (bank, row) pairs a 256 B row at channel address a touches: one bank per pair"""
     bg_hi = (a >> 13) & 1; bank = (a >> 16) & 3; row = ((a >> 14) & 3) | ((a >> 18) << 2)
@@ -130,7 +177,18 @@ def main():
     ap.add_argument('--layout', default='interleaved', choices=('interleaved', 'attached', 'detached8k', 'detached64k', 'detachedfar'), help='estimate another layout than the recorded one')
     ap.add_argument('--placement', default=None, choices=('striped', 'random'), help='rebuild the jobs under this block placement (striped = the recorded round robin; random = hashed channels, seed 0)')
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--hit-sources', default=None, help='write the share of page accesses by what opened the page to this csv (uses --placement, default striped)')
     a = ap.parse_args(); rows = []
+    if a.hit_sources:
+        import csv
+        with open(a.hit_sources, 'w', newline='') as f:
+            w = csv.writer(f); w.writerow(['point', 'placement', 'seed'] + list(HIT_KINDS))
+            for run in a.runs:
+                t0 = Path(run); m = json.loads((t0 / 'workload.json').read_text()); pair = bool(int((m.get('kernel') or {}).get('pair_gather', 0) or 0))
+                hs = hit_sources(m, pair, a.layout, a.placement or 'striped', a.seed)
+                w.writerow([t0.parent.name, a.placement or 'striped', a.seed] + [f'{hs[k]:.2f}' for k in HIT_KINDS])
+                print(t0.parent.name, ' '.join(f'{v:.1f}' for v in hs.values()), flush=True)
+        return
     for run in a.runs:
         t0 = Path(run); m = json.loads((t0 / 'workload.json').read_text())
         pair = bool(int((m.get('kernel') or {}).get('pair_gather', 0) or 0))

@@ -263,6 +263,36 @@ def fig_placement(out):
     fig.tight_layout(); fig.savefig(out / (PRE + 'placement-round-robin-vs-random.png'), dpi=150); plt.close(fig)
 
 
+def fig_hit_sources(out):
+    """What opened the page a request hits: stacked shares of the page accesses by striping block, one panel per list,
+    one figure per placement (round robin, random), from the replay's classification."""
+    import csv
+    kinds = ['miss (page opened)', 'hit: the previous request, the next token of the same block', 'hit: the previous request, another block of the same region',
+             'hit: opened earlier in the same pass', 'hit: opened by the other pass of the batch', 'hit: opened by an earlier batch or job']
+    short = ['page opened (miss)', 'hit: previous request, next token of the block', 'hit: previous request, other block of the region',
+             'hit: earlier request of the pass', 'hit: the other pass of the batch', 'hit: an earlier batch or job']
+    cols = ['#d9d9d9', '#1f5fa8', '#7fb2e5', '#b3541e', '#e8a877', '#6a6a6a']
+    for placement, label in (('round-robin', 'round-robin placement (block i on channel i mod 64)'), ('random', 'random placement (hashed channel per block, seed 0)')):
+        f = out / f'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-page-hit-sources-{placement}.csv'
+        if not f.exists(): continue
+        rows = list(csv.DictReader(open(f)))
+        fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+        for ax, (name, tag) in zip(axes, (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy'))):
+            sel = sorted([r for r in rows if tag in r['point']], key=lambda r: -int(r['point'].split('stripe')[1]))
+            xs = np.arange(len(sel)); bottom = np.zeros(len(sel))
+            for k, s, c in zip(kinds, short, cols):
+                v = np.array([float(r[k]) for r in sel]); ax.bar(xs, v, bottom=bottom, color=c, width=0.7, label=s)
+                for x, b0, h in zip(xs, bottom, v):
+                    if h >= 6: ax.text(x, b0 + h / 2, f'{h:.0f} %', ha='center', va='center', fontsize=7.5, color='white' if c in ('#1f5fa8', '#b3541e', '#6a6a6a') else '#222')
+                bottom += v
+            ax.set_xticks(xs); ax.set_xticklabels([r['point'].split('stripe')[1] for r in sel]); ax.set_xlabel('striping block (tokens kept together on one channel)')
+            ax.set_title(f'{name} list', fontsize=9.5); ax.set_ylim(0, 100)
+            for s_ in ('top', 'right'): ax.spines[s_].set_visible(False)
+        axes[0].set_ylabel('share of the page accesses (%)'); axes[1].legend(frameon=False, fontsize=7.5, loc='upper center', bbox_to_anchor=(-0.1, -0.16), ncol=3)
+        fig.suptitle(f'What opened the page a request finds: {label}, baseline kernel', fontsize=10)
+        fig.tight_layout(); fig.savefig(out / (PRE + f'page-hit-sources-{placement}.png'), dpi=150, bbox_inches='tight'); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -270,7 +300,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
