@@ -243,23 +243,27 @@ def fig_placement(out):
     striping block, both lists (the striped estimate equals the recorded run; the random one uses the harness's random
     placement mode, seed 0)."""
     import csv
-    fs = {k: out / f'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-placement-{k}-replay.csv' for k in ('striped', 'random')}
-    if not all(f.exists() for f in fs.values()): return
+    fs = {k: out / f'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-placement-{k}-replay.csv' for k in ('striped', 'random', 'permuted-rounds')}
+    fs = {k: f for k, f in fs.items() if f.exists()}
+    if 'striped' not in fs: return
     data = {k: list(csv.DictReader(open(f))) for k, f in fs.items()}
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.0))
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11.5, 4.2))
+    names = {'striped': 'round robin (block i on channel i mod 64)', 'random': 'random (hashed channel per block)', 'permuted-rounds': 'permuted rounds (each 64 blocks in a random order)'}
+    styles = {'striped': ('-', 'o', 2.2), 'random': ('--', 's', 1.6), 'permuted-rounds': (':', '^', 1.8)}
     for name, tag in (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy')):
-        for k, ls, col in (('striped', '-', C[name]), ('random', '--', CL[name])):
+        for k in fs:
+            ls, mk, lw = styles[k]; col = C[name] if k == 'striped' else CL[name]
             sel = sorted([r for r in data[k] if tag in r['point']], key=lambda r: -int(r['point'].split('stripe')[1]))
             xs = [int(r['point'].split('stripe')[1]) for r in sel]
             sk = [float(r['skew']) for r in sel]; tpo = [4 / float(r['in-order']) for r in sel]
-            lab = f'{name}, {"round robin (block i on channel i mod 64)" if k == "striped" else "random (hashed channel per block)"}'
-            a1.plot(xs, sk, ls, color=col, marker='o', lw=2, ms=5, label=lab); labels(a1, xs, sk, col, dy=7 if k == 'striped' else -13, fmt='{:.2f}')
-            a2.plot(xs, tpo, ls, color=col, marker='o', lw=2, ms=5, label=lab); labels(a2, xs, tpo, col, dy=7 if k == 'striped' else -13, fmt='{:.1f}')
+            a1.plot(xs, sk, ls, color=col, marker=mk, lw=lw, ms=5, label=f'{name}, {names[k]}')
+            a2.plot(xs, tpo, ls, color=col, marker=mk, lw=lw, ms=5, label=f'{name}, {names[k]}')
+            if k == 'striped': labels(a1, xs, sk, col, dy=7 if name == 'convoy' else -13, fmt='{:.2f}'); labels(a2, xs, tpo, col, dy=7 if name == 'convoy' else -13, fmt='{:.1f}')
     a1.axhline(1.0, color='#999', lw=0.8, ls=':')
-    axes_block(a1, 'workload skew S (busiest channel rows / mean)'); a1.set_ylim(0.95, 1.75); a1.legend(frameon=False, fontsize=7.5, loc='upper right')
+    axes_block(a1, 'workload skew S (busiest channel rows / mean)'); a1.set_ylim(0.95, 1.75); a1.legend(frameon=False, fontsize=6.8, loc='upper right')
     axes_block(a2, 'tokens served per opening of an 8 KiB region (max 16)'); a2.set_ylim(0, 17)
     a1.set_title('Skew: how the blocks are dealt to the channels', fontsize=9.5); a2.set_title('Locality: entries served per opened region (replay)', fontsize=9.5)
-    fig.suptitle('Round-robin against random block placement, baseline kernel, both lists (compile-time replay)', fontsize=10)
+    fig.suptitle('Block placement: round robin, random, permuted rounds; baseline kernel, both lists (compile-time replay; labels: round robin)', fontsize=10)
     fig.tight_layout(); fig.savefig(out / (PRE + 'placement-round-robin-vs-random.png'), dpi=150); plt.close(fig)
 
 
@@ -272,7 +276,7 @@ def fig_hit_sources(out):
     short = ['page opened (miss)', 'hit: previous request, next token of the block', 'hit: previous request, other block of the region',
              'hit: earlier request of the pass', 'hit: the other pass of the batch', 'hit: an earlier batch or job']
     cols = ['#d9d9d9', '#1f5fa8', '#7fb2e5', '#b3541e', '#e8a877', '#6a6a6a']
-    for placement, label in (('round-robin', 'round-robin placement (block i on channel i mod 64)'), ('random', 'random placement (hashed channel per block, seed 0)')):
+    for placement, label in (('round-robin', 'round-robin placement (block i on channel i mod 64)'), ('random', 'random placement (hashed channel per block, seed 0)'), ('permuted-rounds', 'permuted rounds (each 64 blocks dealt in a random order, seed 0)')):
         f = out / f'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-page-hit-sources-{placement}.csv'
         if not f.exists(): continue
         rows = list(csv.DictReader(open(f)))

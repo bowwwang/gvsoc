@@ -1,0 +1,11 @@
+point,placement,seed,miss (page opened),"hit: the previous request, the next token of the same block","hit: the previous request, another block of the same region",hit: opened earlier in the same pass,hit: opened by the other pass of the batch,hit: opened by an earlier batch or job
+8x8_B_lsa-iid_seed1_r64_baseline_stripe16,permuted-rounds,0,6.04,90.97,0.61,0.00,2.22,0.17
+8x8_B_lsa-iid_seed1_r64_baseline_stripe8,permuted-rounds,0,11.70,85.71,0.15,0.00,2.37,0.07
+8x8_B_lsa-iid_seed1_r64_baseline_stripe4,permuted-rounds,0,21.98,75.00,1.21,0.00,1.78,0.03
+8x8_B_lsa-iid_seed1_r64_baseline_stripe2,permuted-rounds,0,41.33,50.01,7.98,0.00,0.67,0.01
+8x8_B_lsa-iid_seed1_r64_baseline_stripe1,permuted-rounds,0,63.96,0.01,35.86,0.00,0.16,0.00
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe16,permuted-rounds,0,3.47,91.73,0.45,0.00,0.25,4.10
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe8,permuted-rounds,0,8.78,86.21,0.15,0.00,0.15,4.72
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe4,permuted-rounds,0,20.13,75.00,1.47,0.00,0.15,3.25
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe2,permuted-rounds,0,40.33,50.00,8.35,0.00,0.06,1.26
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe1,permuted-rounds,0,63.94,0.02,35.64,0.00,0.03,0.37
