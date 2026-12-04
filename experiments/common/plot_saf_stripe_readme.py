@@ -238,6 +238,31 @@ def fig_region_hits(out):
     fig.tight_layout(); fig.savefig(out / (PRE + 'tokens-per-region-opening.png'), dpi=150); plt.close(fig)
 
 
+def fig_placement(out):
+    """Round-robin against random block placement, from the replay: the skew and the tokens served per region opening by
+    striping block, both lists (the striped estimate equals the recorded run; the random one uses the harness's random
+    placement mode, seed 0)."""
+    import csv
+    fs = {k: out / f'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-placement-{k}-replay.csv' for k in ('striped', 'random')}
+    if not all(f.exists() for f in fs.values()): return
+    data = {k: list(csv.DictReader(open(f))) for k, f in fs.items()}
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.0))
+    for name, tag in (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy')):
+        for k, ls, col in (('striped', '-', C[name]), ('random', '--', CL[name])):
+            sel = sorted([r for r in data[k] if tag in r['point']], key=lambda r: -int(r['point'].split('stripe')[1]))
+            xs = [int(r['point'].split('stripe')[1]) for r in sel]
+            sk = [float(r['skew']) for r in sel]; tpo = [4 / float(r['in-order']) for r in sel]
+            lab = f'{name}, {"round robin (block i on channel i mod 64)" if k == "striped" else "random (hashed channel per block)"}'
+            a1.plot(xs, sk, ls, color=col, marker='o', lw=2, ms=5, label=lab); labels(a1, xs, sk, col, dy=7 if k == 'striped' else -13, fmt='{:.2f}')
+            a2.plot(xs, tpo, ls, color=col, marker='o', lw=2, ms=5, label=lab); labels(a2, xs, tpo, col, dy=7 if k == 'striped' else -13, fmt='{:.1f}')
+    a1.axhline(1.0, color='#999', lw=0.8, ls=':')
+    axes_block(a1, 'workload skew S (busiest channel rows / mean)'); a1.set_ylim(0.95, 1.75); a1.legend(frameon=False, fontsize=7.5, loc='upper right')
+    axes_block(a2, 'tokens served per opening of an 8 KiB region (max 16)'); a2.set_ylim(0, 17)
+    a1.set_title('Skew: how the blocks are dealt to the channels', fontsize=9.5); a2.set_title('Locality: entries served per opened region (replay)', fontsize=9.5)
+    fig.suptitle('Round-robin against random block placement, baseline kernel, both lists (compile-time replay)', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'placement-round-robin-vs-random.png'), dpi=150); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -245,7 +270,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)

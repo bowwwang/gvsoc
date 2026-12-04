@@ -52,6 +52,49 @@ def channel_sequences(m, pair, layout='interleaved'):
     return seq
 
 
+def sequences_by_placement(m, pair, layout, placement, seed=0):
+    """{channel: [channel-local row addresses in issue order]} with the blocks placed by `placement`: 'striped' (block i on
+    channel i mod 64, as recorded) or 'random' (channel from a random permutation of the block ids, as the harness's random
+    mode; a block's slot in its channel is its rank among the channel's blocks). The jobs are rebuilt from each query's
+    tokens: per (query, channel) the tokens in position order, batches of 96, the K pass then the V pass (or the pair's one
+    pass). Also returns the rows per channel for the skew."""
+    import numpy as np
+    tb = m['token_bytes']; bk = m['batch_tokens'] // 2
+    b = int((m.get('kernel') or {}).get('stripe_block', 16) or 16)
+    nch = len(m['hbm_node_layout']); ctx = m['architecture'].get('context', None)
+    # a recorded row index is a physical row of the striped placement: channel = address / node space, then the block's slot
+    # in the channel, the token inside the block and the K/V half; the position follows from block id = slot * 64 + channel
+    def position(idx):
+        a = idx * tb; c = a // NODE_SPACE; local = a % NODE_SPACE; slot_, off = divmod(local, b * 512)
+        return (slot_ * nch + c) * b + off // 512
+    total = max(position(int(i)) for u in m['users'] for i in u['address_indices']) + 1
+    n_blocks = -(-total // b)
+    if placement == 'random':
+        perm = np.random.default_rng(seed).permutation(n_blocks); chan = perm % nch
+    else:
+        chan = np.arange(n_blocks) % nch
+    order = np.argsort(chan, kind='stable'); slot = np.empty(n_blocks, dtype=np.int64)
+    # rank within the channel: blocks sorted by channel keep their id order inside each channel
+    counts = np.bincount(chan, minlength=nch); starts = np.concatenate(([0], np.cumsum(counts)[:-1]))
+    slot[order] = np.arange(n_blocks) - np.repeat(starts, counts)
+    seq = {c: [] for c in range(nch)}; rows = np.zeros(nch)
+    for u in m['users']:
+        toks = sorted({position(int(i)) for i in u['address_indices']})
+        by_ch = {}
+        for s in toks: by_ch.setdefault(int(chan[s // b]), []).append(s)
+        for c, ts in by_ch.items():
+            rows[c] += 2 * len(ts)
+            for b0 in range(0, len(ts), bk):
+                batch = ts[b0:b0 + bk]
+                addr = [int(slot[s // b]) * b * 512 + (s % b) * 512 for s in batch]
+                if pair:
+                    for a in addr: seq[c].append(relayout(a, layout, b)); seq[c].append(relayout(a + tb, layout, b))
+                else:
+                    for a in addr: seq[c].append(relayout(a, layout, b))
+                    for a in addr: seq[c].append(relayout(a + tb, layout, b))
+    return seq, rows
+
+
 def banks_of(a):
     """the (bank, row) pairs a 256 B row at channel address a touches: one bank per pair"""
     bg_hi = (a >> 13) & 1; bank = (a >> 16) & 3; row = ((a >> 14) & 3) | ((a >> 18) << 2)
@@ -85,19 +128,25 @@ def replay(seq, window):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('runs', nargs='+'); ap.add_argument('--window', type=int, default=16); ap.add_argument('--csv', default=None)
     ap.add_argument('--layout', default='interleaved', choices=('interleaved', 'attached', 'detached8k', 'detached64k', 'detachedfar'), help='estimate another layout than the recorded one')
+    ap.add_argument('--placement', default=None, choices=('striped', 'random'), help='rebuild the jobs under this block placement (striped = the recorded round robin; random = hashed channels, seed 0)')
+    ap.add_argument('--seed', type=int, default=0)
     a = ap.parse_args(); rows = []
     for run in a.runs:
         t0 = Path(run); m = json.loads((t0 / 'workload.json').read_text())
         pair = bool(int((m.get('kernel') or {}).get('pair_gather', 0) or 0))
         r = json.loads((t0 / 'saf.json').read_text()) if (t0 / 'saf.json').exists() else {}
-        seq = channel_sequences(m, pair, a.layout); nrows = sum(len(s) for s in seq.values())
+        if a.placement:
+            seq, rows_per_ch = sequences_by_placement(m, pair, a.layout, a.placement, a.seed); skew = float(rows_per_ch.max() / rows_per_ch.mean())
+        else:
+            seq = channel_sequences(m, pair, a.layout); skew = None
+        nrows = sum(len(s) for s in seq.values())
         est = {}
         for name, w in (('in-order', 1), (f'first-ready W={a.window}', a.window), ('first-ready W=48', 48)):
             est[name] = sum(replay(s, w) for s in seq.values()) / nrows
         meas = r.get('act_per_entry')
-        line = {'point': t0.parent.name, 'layout': a.layout, 'pair': pair, 'rows': nrows, 'measured': meas, **est}
+        line = {'point': t0.parent.name, 'layout': a.layout, 'placement': a.placement or 'recorded', 'skew': skew, 'pair': pair, 'rows': nrows, 'measured': meas, **est}
         rows.append(line)
-        print(f"{t0.parent.name:52s} {a.layout:12s} rows {nrows:7d} measured {meas if meas is None else f'{meas:.2f}':>5} " + ' '.join(f'{k} {v:.2f}' for k, v in est.items()), flush=True)
+        print(f"{t0.parent.name:52s} {a.layout:12s} {a.placement or 'recorded':9s}" + (f" skew {skew:.3f}" if skew else "") + f" rows {nrows:7d} measured {meas if meas is None else f'{meas:.2f}':>5} " + ' '.join(f'{k} {v:.2f}' for k, v in est.items()), flush=True)
     if a.csv:
         import csv
         with open(a.csv, 'w', newline='') as f:
