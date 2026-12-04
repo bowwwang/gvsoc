@@ -126,19 +126,51 @@ def fig_channel_use(out):
     import importlib.util
     spec = importlib.util.spec_from_file_location('pc', str(Path(__file__).resolve().parent / 'plot_saf_channels.py')); pc = importlib.util.module_from_spec(spec)
     argv = sys.argv; sys.argv = ['x']; spec.loader.exec_module(pc); sys.argv = argv
-    fig, ax = plt.subplots(figsize=(6.6, 4.0))
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.5, 3.9), sharey=True)
     for tag, (name, _) in LISTS.items():
-        xs, mean, mx = [], [], []
+        xs, mean_w, max_w, mean_a, max_a = [], [], [], [], []
         for b in BLOCKS:
             f = RAWS / V / 'lsa' / 'step9' / f'8x8_B_{tag}_seed1_r64_baseline_stripe{b}/t0/saf.json'
             if not f.exists(): continue
-            d = pc.load(str(f)); ua = d['util_act']; xs.append(b); mean.append(100 * ua[ua > 0].mean()); mx.append(100 * ua.max())
-        ax.plot(xs, mx, '-o', color=C[name], lw=2, ms=5, label=f'{name}, busiest channel'); labels(ax, xs, mx, C[name], dy=7 if name == 'convoy' else -13)
-        ax.plot(xs, mean, '--o', color=CL[name], lw=2, ms=5, label=f'{name}, mean channel')
-    ax.axhline(100, color='#999', lw=0.8, ls=':')
-    axes_block(ax, 'bandwidth used / available while the channel is active (%)'); ax.set_ylim(0, 105); ax.legend(frameon=False, fontsize=8.5, loc='lower left')
-    ax.set_title('Kept kernel: how much of its peak a channel delivers while it has work', fontsize=9.5)
+            d = pc.load(str(f)); u = d['util']; ua = d['util_act']; xs.append(b)
+            mean_w.append(100 * u.mean()); max_w.append(100 * u.max()); mean_a.append(100 * ua[ua > 0].mean()); max_a.append(100 * ua.max())
+        a1.plot(xs, max_w, '-o', color=C[name], lw=2, ms=5, label=f'{name}, busiest channel'); labels(a1, xs, max_w, C[name], dy=7 if name == 'convoy' else -13)
+        a1.plot(xs, mean_w, '--o', color=CL[name], lw=2, ms=5, label=f'{name}, mean channel')
+        a2.plot(xs, max_a, '-o', color=C[name], lw=2, ms=5); labels(a2, xs, max_a, C[name], dy=7 if name == 'convoy' else -13)
+        a2.plot(xs, mean_a, '--o', color=CL[name], lw=2, ms=5)
+    for ax, yl, ttl in ((a1, 'bandwidth used / available (%)', 'over the whole step'), (a2, '', 'while the channel is active (first to last access)')):
+        ax.axhline(100, color='#999', lw=0.8, ls=':'); axes_block(ax, yl); ax.set_ylim(0, 105); ax.set_title(ttl, fontsize=9.5)
+    a1.legend(frameon=False, fontsize=8.5, loc='lower left')
+    fig.suptitle('Kept kernel: channel utilisation by striping block (used over available bandwidth of a stacked channel)', fontsize=10)
     fig.tight_layout(); fig.savefig(out / (PRE + 'channel-use-vs-block-kept.png'), dpi=150); plt.close(fig)
+
+
+def fig_step_latency(out):
+    fig, ax = plt.subplots(figsize=(6.2, 3.8))
+    for tag, (name, _) in LISTS.items():
+        pts = [(b, rec('baseline', tag, b)['span_ns'] / 1000) for b in BLOCKS if rec('baseline', tag, b)]
+        xs, ys = zip(*pts); ax.plot(xs, ys, '-o', color=C[name], lw=2, ms=5, label=f'{name} list'); labels(ax, xs, ys, C[name], dy=-13 if name == 'uniform' else 7)
+    axes_block(ax, 'latency of the decode step (us)'); ax.set_ylim(0, 130); ax.legend(frameon=False, fontsize=9, loc='lower left')
+    ax.set_title('Kept kernel: the step latency (first request to last merge) by striping block', fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'step-latency-vs-block-kept.png'), dpi=150); plt.close(fig)
+
+
+def fig_replay(out):
+    import csv
+    f = out / 'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-activations-replay-vs-measured.csv'
+    if not f.exists(): return
+    rows = list(csv.DictReader(open(f)))
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.9), sharey=True)
+    for ax, kind, title in ((axes[0], 'False', 'kept kernel (K pass, then V pass)'), (axes[1], 'True', 'pair gather (K row and V row together)')):
+        for name, tag in (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy')):
+            sel = [r for r in rows if r['pair'] == kind and tag in r['point']]
+            xs = [int(r['point'].split('stripe')[1]) for r in sel]
+            ax.plot(xs, [float(r['measured']) for r in sel], '-o', color=C[name], lw=2, ms=5, label=f'{name}, measured')
+            ax.plot(xs, [float(r['in-order']) for r in sel], '--s', color=CL[name], lw=1.6, ms=5, label=f'{name}, replay')
+        axes_block(ax, 'DRAM row activations per gathered 256 B row'); ax.set_title(title, fontsize=9.5); ax.set_ylim(0, 6.5)
+    axes[0].legend(frameon=False, fontsize=8.5, loc='upper left')
+    fig.suptitle('Measured activations against the in-order open-page replay of each channel\'s request sequence', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'activations-replay-vs-measured.png'), dpi=150); plt.close(fig)
 
 
 def main():
@@ -148,7 +180,7 @@ def main():
     fig_rate(out, [('baseline', 'kept kernel', C, '-')], 'rate-vs-block-kept.png', 'Kept kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'kept kernel', C, '-')], 'activations-vs-block-kept.png', 'Kept kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out)
     fig_rate(out, [('baseline', 'kept kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-kept-vs-pair.png', 'Kept kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'kept kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-kept-vs-pair.png', 'Kept kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
