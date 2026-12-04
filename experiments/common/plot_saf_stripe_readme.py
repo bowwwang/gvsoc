@@ -206,6 +206,38 @@ def fig_group_lengths(out):
     fig.tight_layout(); fig.savefig(out / 'stage9_bar_8x8-3D_MulticastQuery_uniform-convoy_64req-selected-group-lengths.png', dpi=150); plt.close(fig)
 
 
+def fig_region_hits(out):
+    """Tokens served per opening of an 8 KiB region (the eight pages), from the replay: a region holds 16 tokens, so 16 is the
+    maximum (one pass over a full region); every activation is one eighth of a region opening, so the value is
+    4 / (activations per 256 B row). Left: by striping block, the replay estimate as lines and the measured value as markers,
+    with the one-pass bound b and the two-pass bound b/2. Right: the measured row latency against the tokens per opening."""
+    import csv
+    f = out / 'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-activations-replay-vs-measured.csv'
+    if not f.exists(): return
+    rows = [r for r in csv.DictReader(open(f)) if r['pair'] == 'False']
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.0))
+    for name, tag in (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy')):
+        sel = sorted([r for r in rows if tag in r['point']], key=lambda r: -int(r['point'].split('stripe')[1]))
+        xs = [int(r['point'].split('stripe')[1]) for r in sel]
+        est = [4 / float(r['in-order']) for r in sel]; meas = [4 / float(r['measured']) for r in sel]
+        a1.plot(xs, est, '-', color=C[name], lw=2, label=f'{name}, replay (compile time)')
+        a1.plot(xs, meas, 'o', color=C[name], ms=6, label=f'{name}, from the measured activations')
+        labels(a1, xs, est, C[name], dy=7 if name == 'convoy' else -13, fmt='{:.1f}')
+        lat = [rec('baseline', tag, b)['lat_mean'] for b in xs]
+        a2.plot(meas, lat, '-o', color=C[name], lw=2, ms=6, label=name)
+        for x, y, b in zip(meas, lat, xs): a2.annotate(f'b = {b}', (x, y), textcoords='offset points', xytext=(6, 6 if name == 'uniform' else -13), fontsize=7.5, color=C[name])
+    a1.plot(BLOCKS, BLOCKS, ':', color='#888', lw=1.2); a1.text(5.6, 9.6, 'one pass over the block: b', fontsize=7.5, color='#666', ha='center', rotation=-36)
+    a1.plot(BLOCKS, [b / 2 for b in BLOCKS], ':', color='#888', lw=1.2); a1.text(2.4, 1.9, 'K pass and V pass, pages\nclosed in between: b / 2', fontsize=7.5, color='#666', ha='center', rotation=-22)
+    axes_block(a1, 'tokens served per opening of an 8 KiB region (max 16)'); a1.set_ylim(0, 17); a1.legend(frameon=False, fontsize=8, loc='upper right')
+    a1.set_title('Baseline kernel: entries served by one opening of the eight pages', fontsize=9.5)
+    a2.set_xscale('log', base=2); a2.set_xticks([1, 2, 4, 8, 16]); a2.set_xticklabels(['1', '2', '4', '8', '16'])
+    a2.set_xlabel('tokens served per region opening (measured)'); a2.set_ylabel('mean row latency, engine request to data back (ns)')
+    a2.set_ylim(0, 1200); a2.grid(True, color='#e6e6e6', lw=0.6); a2.legend(frameon=False, fontsize=9)
+    for s in ('top', 'right'): a2.spines[s].set_visible(False)
+    a2.set_title('The row latency follows the entries per opening', fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'tokens-per-region-opening.png'), dpi=150); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -213,7 +245,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
