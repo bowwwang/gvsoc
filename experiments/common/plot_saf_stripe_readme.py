@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Figures of the striping-granularity study (step 9, 2026-12-04), one metric per figure, for the knowledge-base README:
+the KV layout and striping schematic, the skew, the rate, the activations per entry (with the page arithmetic as reference
+lines), the row latency and channel queue, the channel use while active, and the kept kernel against the pair gather.
+Reads the harness's saf.json records of the 8x8 striping points. Usage: plot_saf_stripe_readme.py --out DIR"""
+import argparse, json, sys
+from pathlib import Path
+import numpy as np
+import matplotlib; matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from report_saf_stripe_pair import RAWS, TRACES, LISTS, skew
+V = 'rxy_m0n0_f2_ni64_o0_rh128w8p0_m8_s9p0_d2_sb_wb_tcdm512'
+BLOCKS = [16, 8, 4, 2, 1]
+C = {'uniform': '#1f5fa8', 'convoy': '#b3541e'}
+CL = {'uniform': '#7fb2e5', 'convoy': '#e8a877'}
+PRE = 'stage9_line_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-'
+
+
+def rec(kind, tag, b):
+    f = RAWS / V / 'lsa' / 'step9' / f'8x8_B_{tag}_seed1_r64_{kind}_stripe{b}/t0/saf.json'
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def axes_block(ax, ylabel):
+    ax.set_xscale('log', base=2); ax.set_xticks(BLOCKS); ax.set_xticklabels([str(b) for b in BLOCKS]); ax.invert_xaxis()
+    ax.set_xlabel('striping block (tokens kept together on one channel)'); ax.set_ylabel(ylabel)
+    ax.grid(True, color='#e6e6e6', lw=0.6)
+    for s in ('top', 'right'): ax.spines[s].set_visible(False)
+
+
+def labels(ax, xs, ys, color, dy=7, fmt='{:.0f}'):
+    for x, y in zip(xs, ys):
+        ax.annotate(fmt.format(y), (x, y), textcoords='offset points', xytext=(0, dy), ha='center', fontsize=8, color=color)
+
+
+def fig_schematic(out):
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 6.2), gridspec_kw={'height_ratios': [1, 1.15]})
+    # top: the context striped over the channels in blocks of b tokens
+    a1.set_xlim(0, 100); a1.set_ylim(0, 10); a1.axis('off')
+    a1.text(0, 9.3, 'The context, 1 M tokens in order of position, cut into blocks of b tokens; block i goes to channel i mod 64', fontsize=9.5)
+    for i in range(10):
+        x = 2 + i * 9.4
+        a1.add_patch(Rectangle((x, 5.6), 8.6, 2.2, facecolor=['#dce9f7', '#fbe3d2'][i % 2], edgecolor='#555'))
+        a1.text(x + 4.3, 6.7, f'block {i}', ha='center', va='center', fontsize=8.5)
+        ch = i % 64
+        a1.annotate('', xy=(x + 4.3, 2.6), xytext=(x + 4.3, 5.5), arrowprops=dict(arrowstyle='->', color='#777', lw=0.8))
+        a1.text(x + 4.3, 1.6, f'channel {ch}', ha='center', fontsize=7.5)
+    a1.text(96, 6.7, '...', fontsize=12, ha='center'); a1.text(96, 1.6, '...', fontsize=12, ha='center')
+    a1.text(0, 0.2, 'block i holds tokens i*b .. (i+1)*b-1; block 64 goes to channel 0 again, behind block 0; the K row (256 B) and the V row (256 B) of a token are adjacent: k0 v0 k1 v1 ...', fontsize=8.5, color='#333')
+    # bottom: inside one channel: contiguous bytes interleaved over 8 bank pairs, a page = 8 KiB of contiguous space
+    a2.set_xlim(0, 100); a2.set_ylim(0, 10); a2.axis('off')
+    a2.text(0, 9.3, "Inside one channel: consecutive 32 B units go round-robin over 2 pseudo-channels x 4 bank groups (8 'bank pairs'); a bank's page (row buffer) holds 1 KiB,", fontsize=9)
+    a2.text(0, 8.5, 'so the 8 pages of the 8 pairs together hold 8 KiB of contiguous addresses = 16 tokens (32 rows). Opening the 8 pages once serves a whole 16-token block.', fontsize=9)
+    cols = 16
+    for j in range(cols):
+        x = 2 + j * 5.9
+        a2.add_patch(Rectangle((x, 4.6), 5.3, 2.4, facecolor='#dce9f7' if (j // 2) % 2 == 0 else '#c7dcf2', edgecolor='#555'))
+        a2.text(x + 2.65, 5.8, f'{"k" if j % 2 == 0 else "v"}{j // 2}', ha='center', va='center', fontsize=8)
+    a2.text(2, 7.4, 'one 16-token block (8 KiB contiguous): 32 rows of 256 B', fontsize=8.5, color='#333')
+    a2.text(2, 3.9, 'each 256 B row = 8 units of 32 B, one in every bank pair  ->  a row touches all 8 pages; a block of b tokens fills b/16 of every page', fontsize=8.5, color='#333')
+    for j in range(8):
+        x = 2 + j * 11.9
+        a2.add_patch(Rectangle((x, 0.9), 11.0, 2.2, facecolor='#f3f3f3', edgecolor='#777'))
+        a2.text(x + 5.5, 2.0, f'bank pair {j}\npage 1 KiB', ha='center', va='center', fontsize=7.5)
+    a2.text(0, 0.1, 'activations per 256 B row when a block is read in one pass: 8 pages / (2b rows) = 4/b;  the kept kernel reads K rows and V rows in two passes: up to 8/b', fontsize=8.5, color='#333')
+    fig.suptitle('KV cache layout: blocks of b tokens striped over 64 channels; inside a channel the page covers 16 tokens', fontsize=10.5)
+    fig.tight_layout(); fig.savefig(out / 'stage9_schematic_channel-3D_MulticastQuery_kv-layout-striping-pages.png', dpi=150); plt.close(fig)
+
+
+def fig_skew(out):
+    fig, ax = plt.subplots(figsize=(6.2, 3.8))
+    for tag, (name, trace) in LISTS.items():
+        ys = [skew(TRACES / trace, 64, 64, b) for b in BLOCKS]
+        ax.plot(BLOCKS, ys, '-o', color=C[name], lw=2, ms=5, label=f'{name} list'); labels(ax, BLOCKS, ys, C[name], dy=7 if name == 'uniform' else -13, fmt='{:.2f}')
+    ax.axhline(1.0, color='#999', lw=0.8, ls=':'); ax.text(1.05, 1.005, 'even (S = 1)', fontsize=8, color='#777', va='bottom')
+    axes_block(ax, 'workload skew S (busiest channel rows / mean)'); ax.set_ylim(0.95, 1.75); ax.legend(frameon=False, fontsize=9)
+    ax.set_title('Skew of the selected rows over the 64 channels, by striping block (offline, 64 queries)', fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'skew-vs-block.png'), dpi=150); plt.close(fig)
+
+
+def fig_rate(out, kinds, fname, title):
+    fig, ax = plt.subplots(figsize=(6.6, 4.0))
+    for tag, (name, _) in LISTS.items():
+        for kind, lab, col, ls in kinds:
+            pts = [(b, rec(kind, tag, b)['agg_gbps']) for b in BLOCKS if rec(kind, tag, b)]
+            xs, ys = zip(*pts); c = col[name]
+            ax.plot(xs, ys, ls, color=c, marker='o', lw=2, ms=5, label=f'{name}, {lab}')
+            if len(kinds) == 1: labels(ax, xs, ys, c, dy=7 if name == 'uniform' else -13)      # the two-kernel figure: the numbers are in the table
+    axes_block(ax, 'aggregate DRAM rate over the step (GB/s)'); ax.set_ylim(0, 1900); ax.legend(frameon=False, fontsize=8.5, loc='lower left')
+    ax.set_title(title, fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + fname), dpi=150); plt.close(fig)
+
+
+def fig_act(out, kinds, fname, title, refs):
+    fig, ax = plt.subplots(figsize=(6.6, 4.0))
+    for tag, (name, _) in LISTS.items():
+        for kind, lab, col, ls in kinds:
+            pts = [(b, rec(kind, tag, b)['act_per_entry']) for b in BLOCKS if rec(kind, tag, b)]
+            xs, ys = zip(*pts); c = col[name]
+            ax.plot(xs, ys, ls, color=c, marker='o', lw=2, ms=5, label=f'{name}, {lab}')
+            if len(kinds) == 1: labels(ax, xs, ys, c, dy=7 if name == 'uniform' else -13, fmt='{:.2f}')
+    for k, lab in refs:
+        ax.plot(BLOCKS, [k / b for b in BLOCKS], ':', color='#888', lw=1.2); ax.text(1.0, k / 1 * 1.04, lab, fontsize=7.5, color='#666', ha='left')
+    axes_block(ax, 'DRAM row activations per gathered 256 B row'); ax.set_ylim(0, 9); ax.legend(frameon=False, fontsize=8.5, loc='upper left')
+    ax.set_title(title, fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + fname), dpi=150); plt.close(fig)
+
+
+def fig_latency(out):
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.8))
+    for tag, (name, _) in LISTS.items():
+        pts = [(b, rec('baseline', tag, b)) for b in BLOCKS if rec('baseline', tag, b)]
+        xs = [b for b, _ in pts]
+        dy = 7 if name == 'uniform' else -13
+        a1.plot(xs, [r['lat_mean'] for _, r in pts], '-o', color=C[name], lw=2, ms=5, label=name); labels(a1, xs, [r['lat_mean'] for _, r in pts], C[name], dy=dy)
+        a2.plot(xs, [r['queue_depth_mean'] for _, r in pts], '-o', color=C[name], lw=2, ms=5, label=name); labels(a2, xs, [r['queue_depth_mean'] for _, r in pts], C[name], dy=dy, fmt='{:.0f}')
+    axes_block(a1, 'mean row latency, engine request to data back (ns)'); a1.set_ylim(0, 1200); a1.legend(frameon=False, fontsize=9)
+    axes_block(a2, 'mean channel queue depth (requests waiting)'); a2.set_ylim(0, 55)
+    fig.suptitle('Kept kernel: what a row costs the channel as the block shrinks', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'latency-queue-vs-block-kept.png'), dpi=150); plt.close(fig)
+
+
+def fig_channel_use(out):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('pc', str(Path(__file__).resolve().parent / 'plot_saf_channels.py')); pc = importlib.util.module_from_spec(spec)
+    argv = sys.argv; sys.argv = ['x']; spec.loader.exec_module(pc); sys.argv = argv
+    fig, ax = plt.subplots(figsize=(6.6, 4.0))
+    for tag, (name, _) in LISTS.items():
+        xs, mean, mx = [], [], []
+        for b in BLOCKS:
+            f = RAWS / V / 'lsa' / 'step9' / f'8x8_B_{tag}_seed1_r64_baseline_stripe{b}/t0/saf.json'
+            if not f.exists(): continue
+            d = pc.load(str(f)); ua = d['util_act']; xs.append(b); mean.append(100 * ua[ua > 0].mean()); mx.append(100 * ua.max())
+        ax.plot(xs, mx, '-o', color=C[name], lw=2, ms=5, label=f'{name}, busiest channel'); labels(ax, xs, mx, C[name], dy=7 if name == 'convoy' else -13)
+        ax.plot(xs, mean, '--o', color=CL[name], lw=2, ms=5, label=f'{name}, mean channel')
+    ax.axhline(100, color='#999', lw=0.8, ls=':')
+    axes_block(ax, 'bandwidth used / available while the channel is active (%)'); ax.set_ylim(0, 105); ax.legend(frameon=False, fontsize=8.5, loc='lower left')
+    ax.set_title('Kept kernel: how much of its peak a channel delivers while it has work', fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'channel-use-vs-block-kept.png'), dpi=150); plt.close(fig)
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    fig_schematic(out); fig_skew(out)
+    fig_rate(out, [('baseline', 'kept kernel', C, '-')], 'rate-vs-block-kept.png', 'Kept kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
+    fig_act(out, [('baseline', 'kept kernel', C, '-')], 'activations-vs-block-kept.png', 'Kept kernel: row activations per gathered row, with the page arithmetic',
+            [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
+    fig_latency(out); fig_channel_use(out)
+    fig_rate(out, [('baseline', 'kept kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-kept-vs-pair.png', 'Kept kernel against the pair gather: aggregate DRAM rate by striping block')
+    fig_act(out, [('baseline', 'kept kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-kept-vs-pair.png', 'Kept kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
+    print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
+
+
+if __name__ == '__main__':
+    main()
