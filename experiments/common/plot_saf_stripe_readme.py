@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Figures of the striping-granularity study (step 9, 2026-12-04), one metric per figure, for the knowledge-base README:
 the KV layout and striping schematic, the skew, the rate, the activations per entry (with the page arithmetic as reference
-lines), the row latency and channel queue, the channel use while active, and the kept kernel against the pair gather.
+lines), the row latency and channel queue, the channel use while active, and the baseline kernel against the pair gather.
 Reads the harness's saf.json records of the 8x8 striping points. Usage: plot_saf_stripe_readme.py --out DIR"""
 import argparse, json, sys
 from pathlib import Path
@@ -64,7 +64,7 @@ def fig_schematic(out):
         x = 2 + j * 11.9
         a2.add_patch(Rectangle((x, 0.9), 11.0, 2.2, facecolor='#f3f3f3', edgecolor='#777'))
         a2.text(x + 5.5, 2.0, f'bank pair {j}\npage 1 KiB', ha='center', va='center', fontsize=7.5)
-    a2.text(0, 0.1, 'activations per 256 B row when a block is read in one pass: 8 pages / (2b rows) = 4/b;  the kept kernel reads K rows and V rows in two passes: up to 8/b', fontsize=8.5, color='#333')
+    a2.text(0, 0.1, 'activations per 256 B row when a block is read in one pass: 8 pages / (2b rows) = 4/b;  the baseline kernel reads K rows and V rows in two passes: up to 8/b', fontsize=8.5, color='#333')
     fig.suptitle('KV cache layout: blocks of b tokens striped over 64 channels; inside a channel the page covers 16 tokens', fontsize=10.5)
     fig.tight_layout(); fig.savefig(out / 'stage9_schematic_channel-3D_MulticastQuery_kv-layout-striping-pages.png', dpi=150); plt.close(fig)
 
@@ -118,8 +118,8 @@ def fig_latency(out):
         a2.plot(xs, [r['queue_depth_mean'] for _, r in pts], '-o', color=C[name], lw=2, ms=5, label=name); labels(a2, xs, [r['queue_depth_mean'] for _, r in pts], C[name], dy=dy, fmt='{:.0f}')
     axes_block(a1, 'mean row latency, engine request to data back (ns)'); a1.set_ylim(0, 1200); a1.legend(frameon=False, fontsize=9)
     axes_block(a2, 'mean channel queue depth (requests waiting)'); a2.set_ylim(0, 55)
-    fig.suptitle('Kept kernel: what a row costs the channel as the block shrinks', fontsize=10)
-    fig.tight_layout(); fig.savefig(out / (PRE + 'latency-queue-vs-block-kept.png'), dpi=150); plt.close(fig)
+    fig.suptitle('Baseline kernel: what a row costs the channel as the block shrinks', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'latency-queue-vs-block-baseline.png'), dpi=150); plt.close(fig)
 
 
 def fig_channel_use(out):
@@ -141,8 +141,8 @@ def fig_channel_use(out):
     for ax, yl, ttl in ((a1, 'bandwidth used / available (%)', 'over the whole step'), (a2, '', 'while the channel is active (first to last access)')):
         ax.axhline(100, color='#999', lw=0.8, ls=':'); axes_block(ax, yl); ax.set_ylim(0, 105); ax.set_title(ttl, fontsize=9.5)
     a1.legend(frameon=False, fontsize=8.5, loc='lower left')
-    fig.suptitle('Kept kernel: channel utilisation by striping block (used over available bandwidth of a stacked channel)', fontsize=10)
-    fig.tight_layout(); fig.savefig(out / (PRE + 'channel-use-vs-block-kept.png'), dpi=150); plt.close(fig)
+    fig.suptitle('Baseline kernel: channel utilisation by striping block (used over available bandwidth of a stacked channel)', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'channel-use-vs-block-baseline.png'), dpi=150); plt.close(fig)
 
 
 def fig_step_latency(out):
@@ -151,8 +151,8 @@ def fig_step_latency(out):
         pts = [(b, rec('baseline', tag, b)['span_ns'] / 1000) for b in BLOCKS if rec('baseline', tag, b)]
         xs, ys = zip(*pts); ax.plot(xs, ys, '-o', color=C[name], lw=2, ms=5, label=f'{name} list'); labels(ax, xs, ys, C[name], dy=-13 if name == 'uniform' else 7)
     axes_block(ax, 'latency of the decode step (us)'); ax.set_ylim(0, 130); ax.legend(frameon=False, fontsize=9, loc='lower left')
-    ax.set_title('Kept kernel: the step latency (first request to last merge) by striping block', fontsize=9.5)
-    fig.tight_layout(); fig.savefig(out / (PRE + 'step-latency-vs-block-kept.png'), dpi=150); plt.close(fig)
+    ax.set_title('Baseline kernel: the step latency (first request to last merge) by striping block', fontsize=9.5)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'step-latency-vs-block-baseline.png'), dpi=150); plt.close(fig)
 
 
 def fig_replay(out):
@@ -160,29 +160,31 @@ def fig_replay(out):
     f = out / 'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-activations-replay-vs-measured.csv'
     if not f.exists(): return
     rows = list(csv.DictReader(open(f)))
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.9), sharey=True)
-    for ax, kind, title in ((axes[0], 'False', 'kept kernel (K pass, then V pass)'), (axes[1], 'True', 'pair gather (K row and V row together)')):
-        for name, tag in (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy')):
-            sel = [r for r in rows if r['pair'] == kind and tag in r['point']]
-            xs = [int(r['point'].split('stripe')[1]) for r in sel]
-            ax.plot(xs, [float(r['measured']) for r in sel], '-o', color=C[name], lw=2, ms=5, label=f'{name}, measured')
-            ax.plot(xs, [float(r['in-order']) for r in sel], '--s', color=CL[name], lw=1.6, ms=5, label=f'{name}, replay')
-        axes_block(ax, 'DRAM row activations per gathered 256 B row'); ax.set_title(title, fontsize=9.5); ax.set_ylim(0, 6.5)
-    axes[0].legend(frameon=False, fontsize=8.5, loc='upper left')
-    fig.suptitle('Measured activations against the in-order open-page replay of each channel\'s request sequence', fontsize=10)
-    fig.tight_layout(); fig.savefig(out / (PRE + 'activations-replay-vs-measured.png'), dpi=150); plt.close(fig)
-
+    for kinds, fname, title in (((('False', 'baseline kernel (K pass, then V pass)'),), 'activations-replay-vs-measured.png', 'Baseline kernel: measured activations against the in-order open-page replay of each channel\'s request sequence'),
+                                ((('False', 'baseline kernel (K pass, then V pass)'), ('True', 'pair gather (K row and V row together)')), 'activations-replay-vs-measured-pair-gather.png', 'Measured activations against the in-order open-page replay, both dataflows')):
+        fig, axes = plt.subplots(1, len(kinds), figsize=(5.4 * len(kinds) + 0.6, 3.9), sharey=True, squeeze=False); axes = axes[0]
+        for ax, (kind, ttl) in zip(axes, kinds):
+            for name, tag in (('uniform', 'lsa-iid'), ('convoy', 'lsa-convoy')):
+                sel = [r for r in rows if r['pair'] == kind and tag in r['point']]
+                xs = [int(r['point'].split('stripe')[1]) for r in sel]
+                ax.plot(xs, [float(r['measured']) for r in sel], '-o', color=C[name], lw=2, ms=6, label=f'{name}, measured')
+                ax.plot(xs, [float(r['in-order']) for r in sel], '--s', color=CL[name], lw=1.6, ms=5, label=f'{name}, replay')
+            axes_block(ax, 'DRAM row activations per gathered 256 B row'); ax.set_ylim(0, 6.5)
+            if len(kinds) > 1: ax.set_title(ttl, fontsize=9.5)
+        axes[0].legend(frameon=False, fontsize=8.5, loc='upper left')
+        fig.suptitle(title, fontsize=10)
+        fig.tight_layout(); fig.savefig(out / (PRE + fname), dpi=150); plt.close(fig)
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     fig_schematic(out); fig_skew(out)
-    fig_rate(out, [('baseline', 'kept kernel', C, '-')], 'rate-vs-block-kept.png', 'Kept kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
-    fig_act(out, [('baseline', 'kept kernel', C, '-')], 'activations-vs-block-kept.png', 'Kept kernel: row activations per gathered row, with the page arithmetic',
+    fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
+    fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
     fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out)
-    fig_rate(out, [('baseline', 'kept kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-kept-vs-pair.png', 'Kept kernel against the pair gather: aggregate DRAM rate by striping block')
-    fig_act(out, [('baseline', 'kept kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-kept-vs-pair.png', 'Kept kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
+    fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
+    fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
 
 

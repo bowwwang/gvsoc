@@ -2,7 +2,7 @@
 """Striping-granularity report (step 9, 2026-12-03): for every striping block and list, the workload skew (offline, from the
 selection lists under the run's striping), the aggregate DRAM throughput, and the access locality (activations per gathered
 entry, mesh bytes per useful byte, mean row latency, channel queue depth) of one or more point sets side by side (e.g. the
-kept kernel against the pair gather). Reads the harness's saf.json records; the skew is computed as saf_selection_metrics.py
+baseline kernel against the pair gather). Reads the harness's saf.json records; the skew is computed as saf_selection_metrics.py
 does, with the striping block in place of the trace's block (owner = (position // block) % owners, window and sinks excluded).
 Usage: report_saf_stripe_pair.py --mesh 8 --requesters 64 --blocks 16 8 4 2 1 --out table.txt \
            "baseline=VARIANT/8x8_B_{list}_seed1_r64_baseline_stripe{b}/t0" "pair gather=VARIANT/8x8_B_{list}_seed1_r64_pair-gather_stripe{b}/t0"
