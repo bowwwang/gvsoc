@@ -75,6 +75,10 @@ def sequences_by_placement(m, pair, layout, placement, seed=0):
         rng = np.random.default_rng(seed)              # dealt to the 64 channels in a fresh random order, one block per channel
         n_rounds = -(-n_blocks // nch)
         chan = np.concatenate([rng.permutation(nch) for _ in range(n_rounds)])[:n_blocks]
+    elif placement.startswith('rotated'):            # skewed interleaving: round r is shifted by r * s channels (c = (i + s * (i // N)) mod N)
+        s = int(placement[len('rotated'):] or 1); i = np.arange(n_blocks); chan = (i + s * (i // nch)) % nch
+    elif placement == 'xor':                         # XOR-hashed interleaving: the round's bits folded into the channel index
+        i = np.arange(n_blocks); r = i // nch; chan = (i % nch) ^ (r % nch) ^ ((r // nch) % nch)
     else:
         chan = np.arange(n_blocks) % nch
     order = np.argsort(chan, kind='stable'); slot = np.empty(n_blocks, dtype=np.int64)
@@ -182,7 +186,7 @@ def replay(seq, window):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('runs', nargs='+'); ap.add_argument('--window', type=int, default=16); ap.add_argument('--csv', default=None)
     ap.add_argument('--layout', default='interleaved', choices=('interleaved', 'attached', 'detached8k', 'detached64k', 'detachedfar'), help='estimate another layout than the recorded one')
-    ap.add_argument('--placement', default=None, choices=('striped', 'random', 'permuted-rounds'), help='rebuild the jobs under this block placement (striped = the recorded round robin; random = hashed channels; permuted-rounds = each round of 64 blocks dealt in a fresh random order; seed 0)')
+    ap.add_argument('--placement', default=None, choices=('striped', 'random', 'permuted-rounds', 'rotated1', 'rotated3', 'rotated17', 'rotated32', 'xor'), help='rebuild the jobs under this block placement (striped = the recorded round robin; random = hashed channels; permuted-rounds = each round of 64 blocks dealt in a fresh random order; seed 0)')
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--hit-sources', default=None, help='write the share of page accesses by what opened the page to this csv (uses --placement, default striped)')
     a = ap.parse_args(); rows = []
