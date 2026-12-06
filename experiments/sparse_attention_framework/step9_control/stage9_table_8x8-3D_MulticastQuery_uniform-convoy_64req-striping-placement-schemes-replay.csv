@@ -1,0 +1,81 @@
+scheme,list,block,skew,act_per_row
+round robin,uniform,16,1.107421875,0.4833221435546875
+round robin,uniform,8,1.0751953125,0.9488067626953125
+round robin,uniform,4,1.0390625,1.8152313232421875
+round robin,uniform,2,1.01904296875,3.46722412109375
+round robin,uniform,1,1.011962890625,5.3349609375
+round robin,convoy,16,1.65234375,0.30120849609375
+round robin,convoy,8,1.2197265625,0.7290191650390625
+round robin,convoy,4,1.119140625,1.6897125244140625
+round robin,convoy,2,1.07275390625,3.359161376953125
+round robin,convoy,1,1.054931640625,5.34869384765625
+permuted rounds,uniform,16,1.169921875,0.483001708984375
+permuted rounds,uniform,8,1.1005859375,0.93621826171875
+permuted rounds,uniform,4,1.0712890625,1.758453369140625
+permuted rounds,uniform,2,1.0400390625,3.3061676025390625
+permuted rounds,uniform,1,1.017333984375,5.11700439453125
+permuted rounds,convoy,16,1.48046875,0.277557373046875
+permuted rounds,convoy,8,1.4326171875,0.7026214599609375
+permuted rounds,convoy,4,1.306640625,1.6102142333984375
+permuted rounds,convoy,2,1.20849609375,3.2261505126953125
+permuted rounds,convoy,1,1.091552734375,5.1148223876953125
+random,uniform,16,1.1416015625,0.4810028076171875
+random,uniform,8,1.08203125,0.88714599609375
+random,uniform,4,1.0751953125,1.5591888427734375
+random,uniform,2,1.05419921875,2.812225341796875
+random,uniform,1,1.038818359375,4.38201904296875
+random,convoy,16,1.638671875,0.2855224609375
+random,convoy,8,1.4560546875,0.67730712890625
+random,convoy,4,1.4716796875,1.3714752197265625
+random,convoy,2,1.21484375,2.6851654052734375
+random,convoy,1,1.274658203125,4.2547760009765625
+rotation by 1 per round,uniform,16,1.132,0.48
+rotation by 1 per round,uniform,8,1.077,0.95
+rotation by 1 per round,uniform,4,1.049,1.82
+rotation by 1 per round,uniform,2,1.023,3.46
+rotation by 1 per round,uniform,1,1.015,5.32
+rotation by 1 per round,convoy,16,1.736,0.28
+rotation by 1 per round,convoy,8,1.361,0.78
+rotation by 1 per round,convoy,4,1.182,1.73
+rotation by 1 per round,convoy,2,1.108,3.36
+rotation by 1 per round,convoy,1,1.045,5.32
+rotation by 3,uniform,16,1.118,0.48
+rotation by 3,uniform,8,1.106,0.95
+rotation by 3,uniform,4,1.075,1.81
+rotation by 3,uniform,2,1.037,3.45
+rotation by 3,uniform,1,1.03,5.29
+rotation by 3,convoy,16,1.559,0.29
+rotation by 3,convoy,8,1.395,0.78
+rotation by 3,convoy,4,1.238,1.69
+rotation by 3,convoy,2,1.141,3.36
+rotation by 3,convoy,1,1.078,5.29
+rotation by 17,uniform,16,1.089,0.48
+rotation by 17,uniform,8,1.081,0.95
+rotation by 17,uniform,4,1.072,1.79
+rotation by 17,uniform,2,1.025,3.34
+rotation by 17,uniform,1,1.013,5.12
+rotation by 17,convoy,16,1.576,0.3
+rotation by 17,convoy,8,1.683,0.76
+rotation by 17,convoy,4,1.179,1.7
+rotation by 17,convoy,2,1.102,3.27
+rotation by 17,convoy,1,1.061,5.14
+rotation by 32,uniform,16,1.161,0.48
+rotation by 32,uniform,8,1.069,0.94
+rotation by 32,uniform,4,1.046,1.75
+rotation by 32,uniform,2,1.019,3.24
+rotation by 32,uniform,1,1.015,5.03
+rotation by 32,convoy,16,1.332,0.31
+rotation by 32,convoy,8,1.335,0.71
+rotation by 32,convoy,4,1.199,1.6
+rotation by 32,convoy,2,1.114,3.18
+rotation by 32,convoy,1,1.072,4.99
+XOR hash of the round bits,uniform,16,1.127,0.48
+XOR hash of the round bits,uniform,8,1.102,0.95
+XOR hash of the round bits,uniform,4,1.043,1.82
+XOR hash of the round bits,uniform,2,1.022,3.47
+XOR hash of the round bits,uniform,1,1.013,5.33
+XOR hash of the round bits,convoy,16,1.907,0.28
+XOR hash of the round bits,convoy,8,1.46,0.66
+XOR hash of the round bits,convoy,4,1.232,1.69
+XOR hash of the round bits,convoy,2,1.11,3.37
+XOR hash of the round bits,convoy,1,1.067,5.33

@@ -297,6 +297,37 @@ def fig_hit_sources(out):
         fig.tight_layout(); fig.savefig(out / (PRE + f'page-hit-sources-{placement}.png'), dpi=150, bbox_inches='tight'); plt.close(fig)
 
 
+def fig_placement_schemes(out):
+    """Every placement scheme of the study note's section 4.6: the skew by striping block, one panel per list (absolute), and
+    the same relative to round-robin (a second figure), from the collected replay table."""
+    import csv
+    f = out / 'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-striping-placement-schemes-replay.csv'
+    if not f.exists(): return
+    rows = list(csv.DictReader(open(f)))
+    order = ['round robin', 'rotation by 1 per round', 'rotation by 3', 'rotation by 17', 'rotation by 32', 'XOR hash of the round bits', 'permuted rounds', 'random']
+    style = {'round robin': ('#111111', '-', 'o', 2.6), 'rotation by 1 per round': ('#9ecae1', '-', 'v', 1.4), 'rotation by 3': ('#6baed6', '-', '^', 1.4),
+             'rotation by 17': ('#3182bd', '-', '<', 1.4), 'rotation by 32': ('#08519c', '-', '>', 1.4), 'XOR hash of the round bits': ('#7b3294', '--', 'D', 1.4),
+             'permuted rounds': ('#e08214', ':', 's', 1.8), 'random': ('#ca0020', '--', 'x', 1.4)}
+    for relative in (False, True):
+        fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.3), sharey=True)
+        for ax, lst in zip(axes, ('uniform', 'convoy')):
+            rr = {int(r['block']): float(r['skew']) for r in rows if r['scheme'] == 'round robin' and r['list'] == lst}
+            for s in order:
+                sel = sorted([r for r in rows if r['scheme'] == s and r['list'] == lst], key=lambda r: -int(r['block']))
+                xs = [int(r['block']) for r in sel]; ys = [float(r['skew']) / (rr[int(r['block'])] if relative else 1.0) for r in sel]
+                c, ls, mk, lw = style[s]
+                ax.plot(xs, ys, ls, color=c, marker=mk, lw=lw, ms=5 if s != 'round robin' else 6, label=s, zorder=3 if s == 'round robin' else 2)
+            if relative:
+                ax.axhline(1.0, color='#111111', lw=1.0); ax.text(1.0, 1.005, 'round robin', fontsize=7.5, color='#111', ha='right', va='bottom', transform=ax.get_yaxis_transform())
+                axes_block(ax, 'skew relative to round robin (above 1: worse)'); ax.set_ylim(0.75, 1.45)
+            else:
+                ax.axhline(1.0, color='#999', lw=0.8, ls=':'); axes_block(ax, 'workload skew S (busiest channel rows / mean)'); ax.set_ylim(0.95, 1.95)
+            ax.set_title(f'{lst} list', fontsize=9.5)
+        axes[1].legend(frameon=False, fontsize=7.5, loc='upper right', ncol=2)
+        fig.suptitle('Placement schemes against round-robin: the skew by striping block (compile-time replay)' + (', relative to round-robin' if relative else ''), fontsize=10)
+        fig.tight_layout(); fig.savefig(out / (PRE + ('placement-schemes-skew-relative.png' if relative else 'placement-schemes-skew.png')), dpi=150); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -304,7 +335,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out); fig_placement_schemes(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
