@@ -328,6 +328,32 @@ def fig_placement_schemes(out):
         fig.tight_layout(); fig.savefig(out / (PRE + ('placement-schemes-skew-relative.png' if relative else 'placement-schemes-skew.png')), dpi=150); plt.close(fig)
 
 
+def fig_layouts(out):
+    """Round two, predicted: the tokens served per opened region for the layouts at 16, 8 and 4 tokens, one panel per list."""
+    import csv
+    f = out / 'stage9_table_8x8-3D_MulticastQuery_uniform-convoy_64req-layouts-replay.csv'
+    if not f.exists(): return
+    rows = list(csv.DictReader(open(f)))
+    names = {'interleaved': 'interleaved {k v k v ...}', 'attached': 'attached {k k ... v v ...} in the block', 'detachedfar': 'detached: all K, then all V (same banks, other rows)',
+             'detached8k': 'detached by 8 KiB (K and V in different bank groups)', 'detached64k': 'detached by 64 KiB (K and V in different banks)'}
+    style = {'interleaved': ('#111111', '-', 'o', 2.6), 'attached': ('#1f5fa8', '--', 's', 1.6), 'detachedfar': ('#ca0020', '-', 'D', 1.6), 'detached8k': ('#e08214', ':', '^', 1.6), 'detached64k': ('#7b3294', ':', 'v', 1.6)}
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.3), sharey=True)
+    for ax, lst in zip(axes, ('uniform', 'convoy')):
+        for k, lab in names.items():
+            sel = sorted([r for r in rows if r['layout'] == k and r['list'] == lst], key=lambda r: -int(r['block']))
+            if not sel: continue
+            xs = [int(r['block']) for r in sel]; ys = [4 / float(r['replay']) for r in sel]; c, ls, mk, lw = style[k]
+            ax.plot(xs, ys, ls, color=c, marker=mk, lw=lw, ms=6 if k == 'interleaved' else 5, label=lab, zorder=3 if k == 'interleaved' else 2)
+            if k in ('interleaved', 'detachedfar'): labels(ax, xs, ys, c, dy=7 if k == 'interleaved' else -13, fmt='{:.1f}')
+        ax.set_xscale('log', base=2); ax.set_xticks([16, 8, 4]); ax.set_xticklabels(['16', '8', '4']); ax.invert_xaxis()
+        ax.set_xlabel('striping block (tokens kept together on one channel)'); ax.grid(True, color='#e6e6e6', lw=0.6); ax.set_ylim(0, 17)
+        for s_ in ('top', 'right'): ax.spines[s_].set_visible(False)
+        ax.set_title(f'{lst} list', fontsize=9.5)
+    axes[0].set_ylabel('tokens served per opening of an 8 KiB region (max 16)'); axes[1].legend(frameon=False, fontsize=7.5, loc='upper right')
+    fig.suptitle('Round two, predicted by the replay: the KV layouts, baseline dataflow (K pass, then V pass)', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / 'stage9_line_8x8-3D_MulticastQuery_uniform-convoy_64req-layouts-tokens-per-region-opening-replay.png', dpi=150); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -335,7 +361,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out); fig_placement_schemes(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out); fig_placement_schemes(out); fig_layouts(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)
