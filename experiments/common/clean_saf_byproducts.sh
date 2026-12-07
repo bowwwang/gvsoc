@@ -8,10 +8,10 @@ set -e
 SAF=/scratch2/bowwang/qs3d_3d_model/soft_hier_sdk/implementation/build/sparse_sweep     # every stage (saf, exp7, exp8*, ...): the older stages held 128 GB of recorders until 2026-12-07
 before=$(df -k $SAF | tail -1 | awk '{print $4}')
 n=0
-for d in $(find $SAF -maxdepth 5 -type d -name "t0_[0-9][0-9][0-9][0-9]"); do rm -rf "$d"; n=$((n+1)); done
+for d in $(find $SAF -maxdepth 7 -type d -name "t0_[0-9][0-9][0-9][0-9]"); do rm -rf "$d"; n=$((n+1)); done
 echo "removed $n moved-aside copies"
 m=0
-for d in $(find $SAF -maxdepth 5 -type d -name "t0*"); do
+for d in $(find $SAF -maxdepth 7 -type d -name "t0*"); do
     if [ -f "$d/saf.json" ] || [ -f "$d/exp8.json" ] || [ -f "$d/exp2.json" ] || [ "$1" = "--all" ]; then
         # a finished, analysed run: the recorders, the raw log, the preload binaries (rebuilt with the point), the launch
         # config and the disassembly dump go; saf.json / exp*.json / results.json / workload.json / figures / perfetto stay
