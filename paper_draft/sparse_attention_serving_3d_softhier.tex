@@ -103,7 +103,7 @@ Equation~\eqref{eq:goal} is an ideal, not a prediction. It rests on three assump
 Table~\ref{tab:model} lists our system: an $8 \times 8$ mesh with one HBM2E-class channel per cluster, a 512-bit lane at \SI{1}{\giga\hertz}, 128-element FP16 entries, and the decode setting of~\cite{lsa2026} with $K = 4096$ and $Q = 64$. A job moves $2 \times 64 \times 128 \times 2 = \SI{32}{\kibi\byte}$: $2 \times 64 \times 128 \times 16 / 512 = 512$ cycles, \SI{0.50}{\micro\second}, through the lane, and \SI{0.556}{\micro\second} through the channel, the tighter bound~\eqref{eq:ideal}. With the channel efficiency measured where the channel is the only limit, $\eta \approx 0.8$ at 16-token blocks, the per-job latency is \SI{0.70}{\micro\second}~\eqref{eq:job}. Per step of 64 queries that is \SI{44.5}{\micro\second} without skew; with the measured skew at 8-token blocks, $S = 1.08$ on a selection of independent queries (\emph{uniform}) and $S = 1.22$ on a selection in which the queries share topics (\emph{convoy}), \SI{48}{\micro\second} and \SI{54}{\micro\second} by~\eqref{eq:step} with $T_\text{fixed} = 0$. The cycle-level model with the dataflow of December 2026 serves the same step in \SI{73}{\micro\second} on either list, 66 and \SI{74}{\percent} of the ideal; the model attributes the gap to the three assumptions: a control-core pitch of \SI{0.87}{\micro\second} against the \SI{0.70}{\micro\second} of~\eqref{eq:job}, landing buffers that ran out before the channel did on the convoy list's busiest owners, and channels active for \SIrange{80}{90}{\percent} of the window. The last rows of Table~\ref{tab:model} show the trade that $\eta(\ell)$ and $S(b)$ make against each other: halving the striping block evens the owners but doubles the activations per entry, and on this chip the product peaks at 8 tokens for both lists.
 
 \begin{table}[!t]
-\caption{The worked example: parameters, and the measured skew and locality cost by striping block.}
+\caption{The worked example: parameters, and the measured skew and locality cost by striping block. The last two rows are for the kernel with the control-core units; Section~\ref{sec:striping} reports the baseline kernel.}
 \label{tab:model}
 \centering
 \begin{tabular}{@{}lr@{}}
@@ -133,7 +133,55 @@ step rate, convoy (GB/s) & 1488 & 1830 & 1784 \\
 \end{table}
 
 \section{Evaluation}\label{sec:evaluation}
-To be written.
+
+\subsection{The Striping Block of the KV Cache}\label{sec:striping}
+
+The KV cache of a layer is striped over the 64 stacked channels in blocks of $b$ consecutive tokens, block $i$ on channel $i \bmod 64$, so the block size sets at once how evenly a step's selected tokens fall on the channels and how many DRAM pages a channel opens to serve them. This subsection measures both sides of that trade for $b = 16, 8, 4, 2, 1$ on the $8 \times 8$ chip at 64 requesters, with the kernel configuration of the end of the previous design steps (the owner of a channel computes, with the scoreboard and the merge core) and the two selection lists of Section~\ref{sec:model}: the \emph{uniform} list, in which every query has its own topics, and the \emph{convoy} list, in which the queries share their topics and any two of them share 93\,\% of their tokens.
+
+\textbf{The selected tokens come in groups.} A query selects 4096 tokens of the 1\,M-token context, and they are not scattered one by one. The generator selects in units of four consecutive tokens, and a topic occupies a contiguous range of positions, so a query's tokens form groups of consecutive positions. Fig.~\ref{fig:stripe_groups} counts them for both lists, by length in bins of powers of two, with the share of the selected tokens each bin holds. On the uniform list a query has about 144 groups of 28 tokens on average; most groups are short, 4 to 31 tokens, but half of the selected tokens sit in groups of 32 to 127. The convoy list has fewer and longer groups, 104 of 39 tokens on average, and a tail beyond 128 tokens that holds 23\,\% of its tokens. This grouping is what creates locality in the channels: consecutive tokens are wanted together.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{stripe_groups}
+\caption{The 4096 selected tokens of a query form groups of consecutive positions. Number of groups over the 64 queries of a decode step by group length (bins of powers of two), and above each bar the share of the selected tokens that bin holds; the always-read window and the sinks are excluded. No group is shorter than four tokens.}
+\label{fig:stripe_groups}
+\end{figure*}
+
+\textbf{What a KV access opens in the channel.} The K row and the V row of a token are 256\,B each and adjacent in the channel, so a block of $b$ tokens is $b \times 512$\,B of contiguous address space (Fig.~\ref{fig:stripe_layout}). The channel's controller deals consecutive 32\,B units round-robin over its two pseudo-channels and four bank groups, eight bank pairs in all, and each bank keeps one open 1\,KiB page. A 256\,B row therefore has one 32\,B unit in every pair, and the eight open pages of the eight pairs together cover exactly 8\,KiB of contiguous addresses, that is 16 tokens. An access to a row whose pages are closed opens all eight; later accesses to rows of the same 8\,KiB region find them open and pay no row-opening latency. The useful measure of locality is therefore the number of selected entries served from one opening of a region. If a block of $b$ tokens is read in one pass the eight openings serve $2b$ rows, $4/b$ openings per row; the kernel reads the K rows of a batch and then its V rows, so when the pages have been closed in between the cost is $8/b$.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{stripe_layout}
+\caption{The KV layout and what one access opens. Top: the context is cut into blocks of $b$ tokens and block $i$ is placed on channel $i \bmod 64$. Bottom: inside a channel the eight open pages of the eight bank pairs cover one 8\,KiB region, sixteen tokens with their K and V rows; a 256\,B row touches every pair once (PC: pseudo-channel, BG: bank group).}
+\label{fig:stripe_layout}
+\end{figure*}
+
+\textbf{Finer blocks balance the channels.} Fig.~\ref{fig:stripe_skew_bw}(a) gives the skew $S$ of each list, the busiest channel's selected rows over the mean, computed from the lists under the striping. A group of consecutive tokens lands on two or three channels at 16-token blocks, on eight or nine at 4 tokens and on 32 at 1 token, so finer blocks deal every group to more channels and the busiest channel's share falls: from 1.65 to 1.05 on the convoy list and from 1.11 to 1.01 on the uniform list between 16 and 1 tokens. The gain is large from 16 to 4 tokens and small below. Fig.~\ref{fig:stripe_skew_bw}(b) gives the aggregate DRAM bandwidth over the decode step. The convoy list gains 20\,\% from 16 to 4 tokens (1395 to 1667\,GB/s), following its skew; the uniform list, nearly even from the start, gains 1.5\,\%. Both peak at 4 tokens, are within 1 to 3\,\% of the peak at 8, and then fall: by 5 to 8\,\% at 2 tokens and by about 30\,\% at 1 token (1187 and 1154\,GB/s). Better balance alone does not carry the bandwidth to finer blocks.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{stripe_skew_bw}
+\caption{Balance and bandwidth by striping block, both lists. (a) The skew of the selected rows over the 64 channels falls steadily with the block. (b) The aggregate DRAM bandwidth over the decode step peaks at 4 tokens and collapses at 1 token.}
+\label{fig:stripe_skew_bw}
+\end{figure*}
+
+\textbf{Row hits and row misses explain the trade.} Fig.~\ref{fig:stripe_hits} classifies every page access of the step by what it finds, from a replay of each channel's request sequence through an open-page model of its banks that reproduces the measured activation counts within 0.03 per row. The dark blue share is an access whose previous request was the next token of the same block; the light blue share one whose previous request was another block of the same region; the small orange share the remaining hits, on pages that the other pass of the batch or an earlier job opened; the grey share the misses, each of which opens a page. The hits come almost entirely from the consecutive tokens of one block: 91\,\% of the accesses at 16 tokens, 75\,\% at 4, 50\,\% at 2, and none at 1 token, where a block is a single token. The sixteen tokens of a region are consecutive only within a block; the other blocks of the region are $64b$ positions away, in other groups, and are not wanted at the same time. So the useful share of a region is $b$ tokens out of sixteen, and the misses grow from 6\,\% of the accesses at 16 tokens to 23\,\% at 4 and 67\,\% at 1. Finer striping distributes the selected entries more evenly but reduces the locality within each channel's open rows, and more row openings are needed to serve the same rows.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{stripe_hits}
+\caption{What a KV access finds in the channel, by striping block (replay of the measured request sequences; the replay matches the measured activations within 0.03 per row). Blue: the page is open, because the previous request was the next token of the same block (dark) or another block of the same region (light); orange: the page was opened by the other pass of the batch or by an earlier job; grey: a miss, a page is opened.}
+\label{fig:stripe_hits}
+\end{figure*}
+
+\textbf{When the locality starts to cost.} Fig.~\ref{fig:stripe_efficiency}(a) turns the same counts into entries served per opened region: 8.3 tokens per opening on the uniform list at 16-token blocks and 12 to 13 on the convoy list, whose shared selection lets later jobs reuse pages, then 4.2, 2.2 and 1.2 at 8, 4 and 2 tokens, and 0.7 at 1 token, a region opened for less than one token. The cost of an opening is paid by the banks, which open pages in parallel while the data bus carries the same bytes, and down to 4 tokens the channel absorbs it: the mean row latency stays at about 400\,ns from 16 to 4 tokens, and the busiest channel delivers two thirds of its peak while it is busy. In that range the owners' pipeline paces the chip and the block acts on the step only through the skew, which is why the convoy list gains 20\,\% and the uniform list almost nothing. Below 4 tokens almost every 32\,B unit of a row finds its bank on another page; serving a row then costs a bank cycle at every pair instead of a burst, the requests queue up (47 waiting at 1 token against 10 to 18), the row latency rises to 535\,ns at 2 tokens and 1050\,ns at 1, and the channel becomes the pacing resource. Fig.~\ref{fig:stripe_efficiency}(b) shows the result on the serving side: the decode step takes 83 to 84\,$\mu$s on the uniform list from 16 down to 4 tokens, 87\,$\mu$s at 2 and 113\,$\mu$s at 1; on the convoy list it shortens from 96\,$\mu$s at 16 tokens to 81 at 4 and then grows to 116 at 1 token. Four tokens is where the free balance gain ends and the locality cost begins; eight tokens stays within 3\,\% of the peak with half the page openings, which leaves headroom for the day the owners' pipeline stops being the limit.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{stripe_efficiency}
+\caption{Locality and serving efficiency by striping block. (a) Selected tokens served per opening of an 8\,KiB region, from the measured activations; the dotted lines are the two bounds, one pass over the block ($b$) and the K pass and the V pass with the pages closed in between ($b/2$). (b) The latency of the decode step.}
+\label{fig:stripe_efficiency}
+\end{figure*}
 
 \section{Conclusion}\label{sec:conclusion}
 To be written.
