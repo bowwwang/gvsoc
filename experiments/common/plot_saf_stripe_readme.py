@@ -354,6 +354,27 @@ def fig_layouts(out):
     fig.tight_layout(); fig.savefig(out / 'stage9_line_8x8-3D_MulticastQuery_uniform-convoy_64req-layouts-tokens-per-region-opening-replay.png', dpi=150); plt.close(fig)
 
 
+def fig_locality_to_step(out):
+    """The measured relation between the locality (tokens served per opened region) and the step: the step latency and the
+    aggregate bandwidth against the tokens per opening, baseline kernel, both lists, the points labelled by their block."""
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.0))
+    for tag, (name, _) in LISTS.items():
+        pts = [(b, rec('baseline', tag, b)) for b in BLOCKS if rec('baseline', tag, b)]
+        tpo = [4 / r['act_per_entry'] for _, r in pts]; lat = [r['span_ns'] / 1000 for _, r in pts]; bw = [r['agg_gbps'] for _, r in pts]
+        a1.plot(tpo, lat, '-o', color=C[name], lw=2, ms=6, label=name); a2.plot(tpo, bw, '-o', color=C[name], lw=2, ms=6, label=name)
+        for x, y1, y2, (b, _) in zip(tpo, lat, bw, pts):
+            a1.annotate(f'b = {b}', (x, y1), textcoords='offset points', xytext=(6, 6 if name == 'uniform' else -13), fontsize=7.5, color=C[name])
+            a2.annotate(f'b = {b}', (x, y2), textcoords='offset points', xytext=(6, 6 if name == 'uniform' else -13), fontsize=7.5, color=C[name])
+    for ax, yl, ttl in ((a1, 'latency of the decode step (us)', 'the step latency'), (a2, 'aggregate DRAM bandwidth over the step (GB/s)', 'the aggregate bandwidth')):
+        ax.set_xscale('log', base=2); ax.set_xticks([1, 2, 4, 8, 16]); ax.set_xticklabels(['1', '2', '4', '8', '16'])
+        ax.set_xlabel('tokens served per opening of an 8 KiB region (measured)'); ax.set_ylabel(yl); ax.grid(True, color='#e6e6e6', lw=0.6)
+        for s in ('top', 'right'): ax.spines[s].set_visible(False)
+        ax.set_title(f'Locality against {ttl}', fontsize=9.5)
+    a1.set_ylim(0, 130); a2.set_ylim(0, 1900); a1.legend(frameon=False, fontsize=9)
+    fig.suptitle('Baseline kernel: what the entries per opened region do to the step (the skew moves the points along the curve too)', fontsize=10)
+    fig.tight_layout(); fig.savefig(out / (PRE + 'locality-to-step.png'), dpi=150); plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--out', required=True); a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -361,7 +382,7 @@ def main():
     fig_rate(out, [('baseline', 'baseline kernel', C, '-')], 'rate-vs-block-baseline.png', 'Baseline kernel (no units): aggregate DRAM rate by striping block, 8x8, 64 requesters')
     fig_act(out, [('baseline', 'baseline kernel', C, '-')], 'activations-vs-block-baseline.png', 'Baseline kernel: row activations per gathered row, with the page arithmetic',
             [(4, 'one pass: 4/b'), (8, 'two passes (K, then V): 8/b')])
-    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out); fig_placement_schemes(out); fig_layouts(out)
+    fig_latency(out); fig_channel_use(out); fig_step_latency(out); fig_replay(out); fig_group_lengths(out); fig_region_hits(out); fig_placement(out); fig_hit_sources(out); fig_placement_schemes(out); fig_layouts(out); fig_locality_to_step(out)
     fig_rate(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'rate-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: aggregate DRAM rate by striping block')
     fig_act(out, [('baseline', 'baseline kernel', C, '-'), ('pair-gather', 'pair gather', CL, '--')], 'activations-vs-block-baseline-vs-pair.png', 'Baseline kernel against the pair gather: row activations per gathered row', [(4, 'one pass: 4/b')])
     print('wrote', len(list(out.glob('stage9_*striping*'))) + 1, 'figures to', out)

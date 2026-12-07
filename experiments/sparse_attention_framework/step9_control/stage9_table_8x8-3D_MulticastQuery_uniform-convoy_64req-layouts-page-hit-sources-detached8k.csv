@@ -1,0 +1,7 @@
+point,placement,seed,miss (page opened),"hit: the previous request, the next token of the same block","hit: the previous request, another block of the same region",hit: opened earlier in the same pass,hit: opened by the other pass of the batch,hit: opened by an earlier batch or job
+8x8_B_lsa-iid_seed1_r64_baseline_stripe16,striped,0,8.24,90.98,0.63,0.00,0.00,0.15
+8x8_B_lsa-iid_seed1_r64_baseline_stripe8,striped,0,14.16,85.71,0.08,0.00,0.00,0.05
+8x8_B_lsa-iid_seed1_r64_baseline_stripe4,striped,0,24.24,75.00,0.75,0.00,0.00,0.01
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe16,striped,0,5.52,91.63,0.47,0.00,0.00,2.38
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe8,striped,0,12.19,86.24,0.03,0.00,0.00,1.55
+8x8_B_lsa-convoy_seed1_r64_baseline_stripe4,striped,0,24.02,75.00,0.76,0.00,0.00,0.22
