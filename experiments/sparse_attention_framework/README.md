@@ -1318,7 +1318,7 @@ it keeps 3.3 in flight, is busy 87 % of its span and streams at 43 GB/s, with qu
 engines are not starved of work with groups, they get their rows back more slowly. Where, per row (medians; the 90th percentile in
 brackets), 4x4 uniform at 16 requesters:
 
-| 4x4, kept kernel | hops | engine -> channel | inside the channel | channel -> engine | rate | activations per entry | rows skew |
+| 4x4, baseline kernel | hops | engine -> channel | inside the channel | channel -> engine | rate | activations per entry | rows skew |
 |---|---|---|---|---|---|---|---|
 | no groups, 16-token blocks | 0 | 1145 [1248] | 43 [54] | 39 [168] | 674.8 | 0.575 | |
 | pairs, 16-token blocks | 0 / 1 | 1075 / 1073 | 41 / 40 | **232 / 233** [449] | 606.9 | 0.649 | 1.07 |
@@ -1492,7 +1492,7 @@ sends enqueue transposes and the merge core's folds RedMule ops between bursts).
 all points passing the reference check; the fine-marker twins give core 0's time per job (tables
 `stage9_table_4x4-3D_MulticastQuery_uniform_16req-markers-fine-{merge-core-sleep,precomputed-block}-stripe16-core0-steps.txt`):
 
-| 4x4, 16 req, no groups | kept kernel | precomputed block |
+| 4x4, 16 req, no groups | baseline kernel | precomputed block |
 |---|---|---|
 | uniform GB/s (plain / with fine markers) | 674.8 / 676.1 | **652.0** / 640.7 |
 | convoy GB/s | 614.4 | 606.1 |
@@ -1650,7 +1650,7 @@ one block with V rows of another. Equal batches need the list laid out as all K 
 only +1-3 % and the 8-token striping already took the convoy's heavy owners from 1.65x to 1.22x the mean.
 
 
-### Step 9, the striping question: 16 / 8 / 4 / 2 / 1-token blocks on the 8x8, the kept kernel and the pair gather (2026-12-03)
+### Step 9, the striping question: 16 / 8 / 4 / 2 / 1-token blocks on the 8x8, the baseline kernel and the pair gather (2026-12-03)
 
 The user's refocus of 2026-12-03: one question at a time, the first being how the KV striping block changes the workload skew,
 the aggregate DRAM throughput and the access locality, on the 8x8 at 64 requesters, uniform and convoy lists, with the kept
@@ -1664,7 +1664,7 @@ Both kernels ran the same ten striping points on one hardware build (the pair ga
 Two defects surfaced on the way (KB §11.2, §11.4): the unit-1 commit had left the engines' scoreboard event wiring inside the
 job-FIFO branch, so every build without the FIFO hung at its first scoreboard wait (the first ten-point sweep was lost; the
 12-02 results all had the FIFO and stand), and the gather engine refused an index stream starting inside a 64-bit word, which
-the kept kernel's V descriptor produces at 1-token striping (odd token counts per batch); the engine now reads the word and
+the baseline kernel's V descriptor produces at 1-token striping (odd token counts per batch); the engine now reads the word and
 skips the leading lane.
 
 **Result** (`stage9_table_..._baseline-vs-pair-gather-stripe16-8-4-2-1.txt`, the chart
@@ -1703,7 +1703,7 @@ What the sweep says, in the order the user asked:
    The measured window follows it only down to 4 tokens: the convoy's window shrinks from 96 to 81 us (+20 % rate) while the
    uniform list, nearly even already, gains 1.5 %. Below 4 tokens the balance gain is used up (S 1.04 → 1.01) and the locality
    cost takes over.
-2. **Aggregate DRAM throughput.** The kept kernel peaks at 4 tokens on both lists (uniform 1624, convoy 1667 GB/s), is within
+2. **Aggregate DRAM throughput.** The baseline kernel peaks at 4 tokens on both lists (uniform 1624, convoy 1667 GB/s), is within
    1-3 % of that at 8 and 16 (uniform) or 8 (convoy), loses 5-8 % at 2 tokens and 27-31 % at 1 token (1187 / 1154): there the
    channel queue is 47 deep and a row takes 1050 ns, i.e. the DRAM is the wall. Down to 2 tokens the busiest channel is used
    at most 65-74 % of its peak while active (mean 52-57 %): the channels are not the limit at 16-4 tokens, the owners'
@@ -1714,22 +1714,22 @@ What the sweep says, in the order the user asked:
 4. **Pair gather.** It costs 4-9 % at 16 / 8 / 4 tokens on both lists although the channels open half the pages: the score
    GEMM now waits for the whole batch (K and V land together), the chain per batch is longer, and with three landing slots
    the owner's window grows 6-8 % while core 0's open time falls 10 % (fewer descriptors). It is level at 2 tokens and wins
-   19-23 % at 1 token, where the kept kernel is memory-bound. The predicted remedy, a fourth landing slot, is the next probe
+   19-23 % at 1 token, where the baseline kernel is memory-bound. The predicted remedy, a fourth landing slot, is the next probe
    (stage `step9_stripe_pair_slots_8x8`, running).
 
-Decision for the user: with the kept kernel the striping block should be 4 tokens (the peak on both lists) or 8 (within 1-3 %
+Decision for the user: with the baseline kernel the striping block should be 4 tokens (the peak on both lists) or 8 (within 1-3 %
 of it with half the activations); the pair gather is correct and halves the page openings but needs a deeper landing pipeline
 to pay off above the memory-bound corner.
 
 **Four landing slots with the pair gather** (stage `step9_stripe_pair_slots_8x8`, 2026-12-03 21:30; `ndesc=4` on the same
 hardware): uniform 8 tokens 1458 → 1488 GB/s, 4 tokens 1504 → 1507; convoy 8 tokens 1511 → 1445, 4 tokens 1537 → 1566. The
-fourth slot moves the pair gather by −4 to +2 %, far from the kept kernel's 1610-1667, so the per-batch chain is not what the
+fourth slot moves the pair gather by −4 to +2 %, far from the baseline kernel's 1610-1667, so the per-batch chain is not what the
 pair gather loses on; the mean request latency (485-497 ns for 512 B) and the channel queue are unchanged by the slot. Coarse-
-marker twins of the kept kernel and the pair gather (uniform, 8 tokens; stage `step9_trace_pair_8x8`) run next for the Gantt.
+marker twins of the baseline kernel and the pair gather (uniform, 8 tokens; stage `step9_trace_pair_8x8`) run next for the Gantt.
 
 **Where the pair gather loses: the marker twins** (stage `step9_trace_pair_8x8`, uniform at 8 tokens, coarse markers;
 `stage9_gantt_8x8-3D_MulticastQuery_uniform_64req-markers-{baseline,pair-gather}-stripe8.png`; the twins reproduce the
-unmarked points: 1594 and 1489 GB/s; the pair twin's Gantt lacks the gather engine's track, the converter learned the pair kind after the raw log was cleaned). The sum of an owner's job spans is 112 us with the kept kernel and 144 us with the pair
+unmarked points: 1594 and 1489 GB/s; the pair twin's Gantt lacks the gather engine's track, the converter learned the pair kind after the raw log was cleaned). The sum of an owner's job spans is 112 us with the baseline kernel and 144 us with the pair
 gather (+29 %, 1.75 → 2.25 us per job) for a window of 84 → 90 us; RedMule is ~30 % busy in both, core 0's open time falls,
 the gather engine's issue intervals stay at 2-3 ns and its idle share inside its span rises from 71-75 % to 87-89 % (it
 issues one descriptor per batch and waits longer). A job on the uniform list is one batch of ~64 tokens: with the kept
