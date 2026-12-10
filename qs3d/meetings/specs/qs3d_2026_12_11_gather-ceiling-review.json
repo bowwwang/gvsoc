@@ -214,7 +214,7 @@
    "left_width": 5.4
   },
   {
-   "title": "Result: the levers do not move it (descriptor shape, ring depth)",
+   "title": "Result: neither lever moves it",
    "bullets": [
     "Same point, same build, no markers (the markers themselves cost 2.5 %): **split K and V, 3 slots: 1903 GB/s, 60.2 % while active** (queue depth 21.3, latency 462 ns)",
     "**Ring depth 4** (one more batch buffer queued; depth 5 does not fit the 512 KB TCDM): **1860 GB/s, 59.7 %** \u2192 {red|no gain}; the channel sees the same queue (20.8) and latency (461 ns): the engine is not short of queued descriptors, its queue is **empty** at the boundary",
