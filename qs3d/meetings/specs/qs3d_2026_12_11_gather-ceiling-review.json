@@ -172,7 +172,8 @@
      "bullets": [
       "The channel gives **83 %** whenever the engine feeds it back to back (fit: 48 GB/s; ceiling 83 %)",
       "The engine runs dry at about **half of the job boundaries**: **18 %** of the active span idle",
-      "Every restart streams the first descriptor at **34 instead of 47 GB/s**: the pipeline refill"
+      "Every restart streams the first descriptor at **34 instead of 47 GB/s**: the pipeline refill",
+      "Inside the channel a request waits a median **40 ns** for its read command (in-channel latency 45 ns, p90 60 ns; recorder databases): the controller is **starved, not congested**; the ceiling test's requests waited 1.3 us"
      ]
     },
     {
@@ -213,10 +214,13 @@
    "left_width": 5.4
   },
   {
-   "title": "Result: the levers (pair gather, ring depth)",
+   "title": "Result: the levers do not move it (descriptor shape, ring depth)",
    "bullets": [
-    "Pending: the pair gather (one descriptor per batch, K and V of each token together, half the descriptors), ring depth 4 (whether queued transfers overlap), and both; same build, uniform 8x8 at 4-token blocks",
-    "Ring depth 5 does not fit the 512 KB TCDM (a slot is a 48 KB batch buffer)"
+    "Same point, same build, no markers (the markers themselves cost 2.5 %): **split K and V, 3 slots: 1903 GB/s, 60.2 % while active** (queue depth 21.3, latency 462 ns)",
+    "**Ring depth 4** (one more batch buffer queued; depth 5 does not fit the 512 KB TCDM): **1860 GB/s, 59.7 %** \u2192 {red|no gain}; the channel sees the same queue (20.8) and latency (461 ns): the engine is not short of queued descriptors, its queue is **empty** at the boundary",
+    "**Pair gather** (one descriptor per batch, each token's K and V together, 0.98 activations per row): **1718 GB/s, 54.8 %** \u2192 {red|-5 points}: the stream per batch is shorter and the chain longer (the score GEMM waits for the V rows too), the channel queue shallower (16.7)",
+    "Pair gather with depth 4: pending",
+    "\u2192 neither the descriptor shape nor the slot count is the lever; **the job boundary of the control chain is**"
    ]
   },
   {
