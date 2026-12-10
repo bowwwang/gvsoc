@@ -16,7 +16,8 @@ JB = re.compile(r'job (\d+) b(\d+)')
 
 
 def load(path):
-    ev = json.load(gzip.open(path))["traceEvents"]
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt") as f: ev = json.load(f)["traceEvents"]
     return [e for e in ev if e.get("ph") == "X"]
 
 

@@ -736,6 +736,37 @@ def stage_points(stage):
         kept = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1, cheap_take=1, batch=192, merge_core=1, mc_sleep=1)
         for tag, trace in (('lsa-iid', 'T1024k_rl64_qrl1_s1'), ('lsa-convoy', 'T1024k_rl64_s1')):
             pts.append((s9wb5, point(f'step9/4x4_B_{tag}_seed1_r16_pair-gather_stripe16-tcdm512/t0', 'mem3d', trace, rows='kv', compute='full', steps=16, requesters=16, attn='v3', stripe_block=16, pair_gather=1, **kept, **B4)))
+    elif stage in ('step10_ceiling_4x4', 'step10_ceiling_8x8'):
+        # 2026-12-11 (user: the goal is above 80 % channel bandwidth used while active; protocol note "the goal in numbers"):
+        # the DRAM ceiling at 4- and 8-token striping blocks. Every cluster gathers, back to back and with no compute, the rows
+        # of every query that live on its own channel (exp2 local_only: the stream an owner serves in dataflow B without the
+        # job protocol); dataflow A gather kernel, K+V rows, the owner's batch of 96 tokens, four ring slots so that three
+        # descriptors are in flight. The number wanted: used/available while active per channel (plot_saf_channels.py).
+        # Same hardware variants as the pitch stages so that the two 4x4 stages share one build, and the two 8x8 stages another.
+        if stage == 'step10_ceiling_4x4':
+            v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+            trace, n, tag = 'T1024k_rl64_qrl1_s1', 16, '4x4'
+        else:
+            v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+            trace, n, tag = 'T1024k_rl64_qrl1_s1_q64', 64, '8x8'
+        for b in (4, 8):
+            pts.append((v, point(f'step10/{tag}_A_lsa-iid_seed1_r{n}_local-only_stripe{b}/t0', 'mem3d', trace, rows='kv', compute='none',
+                                 steps=n, requesters=n, ctx_mult=n, stripe_block=b, local_only=1, ndesc=4, batch=192)))
+    elif stage in ('step10_pitch_4x4', 'step10_pitch_8x8'):
+        # 2026-12-11: the pitch anatomy of the uniform point at 4-token blocks, with fine markers: the job pitch of an owner split
+        # into control work, chain latency uncovered by the contexts, and gather time (head_blocking.py / job_pitch.py). The
+        # kernel of the striping decision (job FIFO + command templates, 16 tokens: 1835 GB/s on the 8x8).
+        kept = dict(merge_incremental=1, arrival_queue=1, run_ahead=4, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1,
+                    cheap_take=1, batch=192, merge_core=1, mc_sleep=1, job_fifo=1, cmd_block=1)
+        B = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        if stage == 'step10_pitch_4x4':
+            v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+            trace, n, tag = 'T1024k_rl64_qrl1_s1', 16, '4x4'
+        else:
+            v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+            trace, n, tag = 'T1024k_rl64_qrl1_s1_q64', 64, '8x8'
+        pts.append((v, point(f'step10/{tag}_B_lsa-iid_seed1_r{n}_markers-fine_job-fifo-command-template_stripe4/t0', 'mem3d', trace, rows='kv',
+                             compute='full', steps=n, requesters=n, attn='v3', ctx_mult=n, stripe_block=4, trace_stages=2, **kept, **B)))
     elif stage == 'step9_stripe_pair_8x8':
         # 2026-12-03: the striping sweep of step9_stripe_baseline_8x8 (16, 8, 4, 2, 1 tokens; uniform and convoy; 64 requesters;
         # kept kernel) with the pair gather, the only change against the baseline points: skew, aggregate DRAM throughput and
@@ -999,7 +1030,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'step9_trace_convoy_8x8', 'step9_stripe_convoy_8x8', 'step9_slots_convoy_8x8', 'step9_stripe_uniform_8x8', 'step9_stripe_baseline_8x8', 'step9_pair_4x4', 'step9_stripe_pair_8x8', 'step9_debug_4x4_baseline', 'step9_stripe_pair_slots_8x8', 'step9_trace_pair_8x8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'step9_trace_convoy_8x8', 'step9_stripe_convoy_8x8', 'step9_slots_convoy_8x8', 'step9_stripe_uniform_8x8', 'step9_stripe_baseline_8x8', 'step9_pair_4x4', 'step9_stripe_pair_8x8', 'step9_debug_4x4_baseline', 'step9_stripe_pair_slots_8x8', 'step9_trace_pair_8x8', 'step10_ceiling_4x4', 'step10_ceiling_8x8', 'step10_pitch_4x4', 'step10_pitch_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
