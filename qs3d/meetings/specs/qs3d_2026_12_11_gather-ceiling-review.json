@@ -219,7 +219,7 @@
     "Same point, same build, no markers (the markers themselves cost 2.5 %): **split K and V, 3 slots: 1903 GB/s, 60.2 % while active** (queue depth 21.3, latency 462 ns)",
     "**Ring depth 4** (one more batch buffer queued; depth 5 does not fit the 512 KB TCDM): **1860 GB/s, 59.7 %** \u2192 {red|no gain}; the channel sees the same queue (20.8) and latency (461 ns): the engine is not short of queued descriptors, its queue is **empty** at the boundary",
     "**Pair gather** (one descriptor per batch, each token's K and V together, 0.98 activations per row): **1718 GB/s, 54.8 %** \u2192 {red|-5 points}: the stream per batch is shorter and the chain longer (the score GEMM waits for the V rows too), the channel queue shallower (16.7)",
-    "Pair gather with depth 4: pending",
+    "**Pair gather with depth 4: 1738 GB/s, 54.7 %** while active (queue 16.9): the two levers together do not add up to a gain either",
     "\u2192 neither the descriptor shape nor the slot count is the lever; **the job boundary of the control chain is**"
    ]
   },
