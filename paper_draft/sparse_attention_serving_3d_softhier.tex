@@ -1,5 +1,5 @@
-%% Sparse Attention Serving on 3D SoftHier -- paper skeleton. Only the latency-model section is written (the back-of-the-envelope
-%% discussion of 2026-12-03); the other sections are placeholders. IEEE Computer Society journal layout after the Overleaf
+%% Sparse Attention Serving on 3D SoftHier -- paper skeleton. Written: the latency-model section (2026-12-03), the striping
+%% subsection of the evaluation (2026-12-07) and the cluster-and-protocol section (2026-12-10); the other sections are placeholders. IEEE Computer Society journal layout after the Overleaf
 %% "IEEE Advanced Demo Template for Computer Science Journals", with the macro names of the installed IEEEtran V1.7a
 %% (\IEEEcompsoctitleabstractindextext, \IEEEdisplaynotcompsoctitleabstractindextext). Build: make.
 \documentclass[10pt,journal,compsoc]{IEEEtran}
@@ -52,6 +52,97 @@ To be written.
 
 \section{The Serving Dataflow}\label{sec:dataflow}
 To be written.
+
+\section{The Cluster and Its Communication Protocol}\label{sec:protocol}
+
+In the serving dataflow of Section~\ref{sec:dataflow} every cluster plays two roles at once. As an \emph{owner} it computes attention over the KV rows of its own channel for the jobs that other clusters send it; as a \emph{requester} it collects the partial results of its own queries and merges them. A job is a few microseconds of work spread over five kinds of units: two DMA engines, a tensor unit, a transpose engine and eight vector cores. In our first implementation one control core per cluster issued every command to these units and watched every completion. It wrote about 61 control registers per batch of rows, and its issue rate, about \SI{50}{\giga\byte\per\second} of served rows per owner in the cycle-level model, became the bound of the cluster before its \SI{64}{\giga\byte\per\second} channel did. This section describes the organization of a cluster and the communication protocol between its units that takes the cores out of the control path. We describe the design; its implementation in the model follows in later sections.
+
+\subsection{Units and the Three Planes of a Cluster}
+
+We call a \emph{unit} any hardware module that has a run state and a notion of being done. A Snitch core is a unit, with or without its tightly-coupled vector accelerator, which executes inside the core's instruction stream and never acts on its own. A \emph{loosely-coupled} accelerator is a unit by itself: once a command has been posted to it, it runs the command to completion and signals that it is done. The DMA engines, the tensor unit and the transpose engine are loosely coupled; the engine's command may be posted by instructions, by register writes or by a descriptor in memory, but in every case the engine, not the core, carries it out.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{protocol_cluster}
+\caption{A cluster in three planes. The control plane is the cluster sync unit: a scoreboard of named counters, queue ports, event lines and NoC windows that holds state and compares it but composes nothing, and one or two thin control cores that compose command blocks and job descriptors and then sleep. The data plane holds the loosely-coupled engines, each with a port that starts its next command when the counters say so, and the eight vector cores. The memory holds the rings of the protocol, the landing slots and the data buffers in the L1, and the DRAM channel the cluster owns. Orange: the counter broadcast and the windows; red: event lines; green dashed: completions; blue: descriptors and command blocks; grey: data.}
+\label{fig:protocol_cluster}
+\end{figure*}
+
+Fig.~\ref{fig:protocol_cluster} shows the cluster in three planes. The \emph{memory} is the L1 scratchpad, which holds the queues of the protocol, the landing slots for pulled data and the working buffers, and the stacked DRAM channel that the cluster owns. The \emph{control plane} is the cluster sync unit. Its hardware part, the \emph{scoreboard}, holds named counters, one per kind of completion, the push and pop counts of every queue, one event line per core together with the conditions the core waits for, and the windows through which other clusters push requests and increment counters over the NoC. The scoreboard holds state and compares it; it never composes a command. Its programmable part is one or two thin \emph{control cores}. The owner's control core is woken when a job request arrives, composes the job's command blocks and its job descriptor, and sleeps; the requester's control core is woken when a partial result is announced, composes the pull of that result and the merge task, and sleeps. A control core never waits on an engine and never moves or computes data; the two roles may share one core. The \emph{data plane} holds the four engines, each behind a \emph{port}, a small command buffer with comparators that starts the next command when its conditions hold in the scoreboard's counters, and the eight vector cores, which sleep until their event line wakes them. A data-plane unit never waits on a core.
+
+\subsection{Waiting and Waking Up}
+
+Every dependency in the cluster is expressed in one form: a named counter has reached a threshold. A command block carries up to three such conditions, all of which must hold, for example ``the K rows of this batch have landed'' and ``the buffer this command writes has been read by the command two batches earlier''. A core subscribes to several conditions and is woken when any of them holds; a pending word tells it which. With monotonic counters and every waiter knowing its own position in a queue, this one comparison also covers the queues: ``not empty'' is the push count reaching the consumer's next pop count.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{protocol_wakeup}
+\caption{The two wake paths. (a) A core sets its wait conditions and sleeps; when a producer's completion makes a condition true the scoreboard raises the core's event line and sets a pending bit; the core reads the identity, loads its job descriptor and jumps. (b) A loosely-coupled accelerator holds its command blocks in its port; the completion of a producer increments a counter, the scoreboard broadcasts it, the port finds the head command's condition true and starts it; no core takes part, and the completion of the command increments the counter the next consumer waits on.}
+\label{fig:protocol_wakeup}
+\end{figure*}
+
+Fig.~\ref{fig:protocol_wakeup} shows the two ways a unit starts. A core sleeps in \texttt{wfi} with its clock stopped. The scoreboard raises its event line when one of its conditions becomes true; the core resumes at the instruction after \texttt{wfi}, reads the pending word to learn which event fired, loads the corresponding job descriptor from the L1 and jumps to its function. This is an interrupt without a trap: nothing was running, so nothing is saved, and the identity comes from a register rather than from a vector. A loosely-coupled accelerator never sleeps on a line. Its port holds the command blocks it has been given, each with its conditions; the scoreboard broadcasts every counter change, the port compares, and the engine starts the oldest command whose conditions hold. Between a producer's completion and the consumer's start there is no active party, only a counter and a comparator, so the mechanism scales with the number of units and costs no issue slot anywhere.
+
+The port keeps one in-order queue per kind of command, for example a queue of score GEMMs and a queue of back GEMMs in the tensor unit, and starts the oldest ready head among them. This avoids the head-of-line blocking of a single queue, in which the back GEMM of one batch, waiting for its softmax, would hold up the score GEMM of the next batch whose rows have already landed. Inside one queue the order is kept, so completions of one kind occur in order, which is what makes a counter per kind meaningful.
+
+\subsection{Messages}
+
+Units exchange four kinds of messages and one kind of event. A \emph{job request header} travels from a requester to an owner and names the query, the number of rows and where the row list and the query vector are in the requester's memory. A \emph{partial request header} travels back from the owner once a job is complete and names the query, the softmax statistics of the partial result and where that result is in the owner's memory. Both are inter-cluster, at most 16 words, and are pushed as one NoC beat. Inside a cluster, a \emph{job descriptor} is written by a control core for the vector cores, and a \emph{command block} is written by a control core for an engine. The fifth kind is not a message but an \emph{event}: the acknowledgement that a partial has been fetched is a remote increment of a named counter in the owner's scoreboard, issued by the DMA engine that fetched it, with no header, no queue and no core involved.
+
+Two rules shape the messages. First, \emph{headers are pushed, payloads are pulled.} The row list, the query vector and the partial result stay in the producer's memory until the consumer's DMA engine fetches them into a landing slot of the consumer's own choosing. The owner can therefore keep a deep queue of job requests in front of only two job contexts, pulling the list and the query when a job opens, and no landing slot is ever named across clusters. Second, \emph{every header store is a memory-backed FIFO.} The entries live in the L1, and a port in the scoreboard owns the ring's base, size, push count and pop count. A remote producer writes its header to the port's window; the port stores it into the ring and increments the push count only after the memory write has completed, so ``not empty'' implies ``readable'' with no flag written last and no polling. Pushes from many producers, up to 64 requesters into one owner's queue, serialize inside the port without tickets or atomics. The consumer reads an entry at its pop count, which frees the entry; when several arrivals precede one wake-up, it drains the queue while the fill level is above zero.
+
+Storage is never freed by a message but by a count: a pop count frees a queue entry, a completion counter frees a buffer, and whoever writes the storage next conditions its command on that count. Nothing ever spills. The inter-cluster queues are sized by the number of requests that can be outstanding, the number of requesters or owners times the queries in flight, 128 entries in a 64-cluster system with two queries in flight, so a remote push never finds a full queue; a local producer that finds its queue full waits on ``not full'' like on any other condition.
+
+\subsection{Counters}
+
+The counters are the vocabulary of the protocol. A cluster has about sixteen, one per kind of completion: K rows landed, score GEMMs done, back GEMMs done, transposes done, softmax done, lists pulled, queries pulled, returns sent, and a few more. Because the engines run each kind in one in-order queue and the consumers walk the same global order, ``score GEMMs done $\ge g+1$'' names the score GEMM of batch $g$ without any further bookkeeping, across the jobs that are interleaved in the cluster. The only per-context counters are the cross-cluster acknowledgements, because fetches by different requesters complete in any order. The counter map is fixed at compile time in the runtime and written to the scoreboard at boot. Counters are 32 bits wide and are never reset: comparisons are done modulo the width, and the runtime reads a base once per decode step. No kernel ever names a counter; the runtime hides them behind ``wait for the score GEMM of batch $g$''.
+
+\subsection{Software: Recipes Instead of Control Code}
+
+\begin{figure}[!t]
+\begin{footnotesize}
+\begin{verbatim}
+job(owner):
+  pull_list       after context_free
+  pull_query      after context_free
+  gather(g)       after slot_free(g-2)
+  score_gemm(g)   after k_landed(g),
+                        query_transposed
+  transpose_v(g)  after v_landed(g)
+  back_gemm(g)    after softmax_done(g),
+                        v_transposed(g)
+  return_header   after back_gemm(last),
+                        softmax_done(last)
+  descriptor      softmax(scores(g),
+                          probs(g))
+                  for g in batches
+
+job(requester):
+  pull_partial    after slot_free
+  merge           after partial_landed
+  (acknowledgement: the pull's completion)
+\end{verbatim}
+\end{footnotesize}
+\caption{The recipes of the two roles. Each line is one kind of command with the conditions a batch instance of it waits on, named by kind, never by number. The runtime on the control core turns a recipe into looped command blocks and one job descriptor per job and derives every threshold from its running counts.}
+\label{fig:protocol_recipe}
+\end{figure}
+
+The software has four parts, three of which are written once. The host program on the CVA6 writes the configuration of a step, the counter map, the ring bases and sizes and the placement of the KV cache, launches the clusters and waits for the system-wide synchronization at the end of the step; the SoftHier system is a loosely-coupled accelerator of the host, and the host never sees a counter or a message. The runtime of a control core consists of a dispatch table written at boot and short functions, one per event, that pop a header, instantiate a recipe and sleep. The runtime of a vector core is the dispatch loop of Fig.~\ref{fig:protocol_wakeup}(a): wake, read the identity, load the job descriptor, derive the batch and the buffer from its own counts, wait for the batch's condition, call the kernel's function, increment the completion counter, next batch.
+
+The kernel programmer writes the per-batch compute, the merge of one partial result, and a \emph{recipe}, Fig.~\ref{fig:protocol_recipe}: the dependency graph of a job, declared once, with each command's conditions named by kind. The runtime instantiates the recipe per job into \emph{looped command blocks}: one block per kind of command, carrying a repeat count and the per-batch deltas, the advance of the row list, the alternation of the landing slot, the increment of every threshold and the row count of the last batch, which the engine's port unrolls. A job then costs the control core seven blocks and one descriptor, about 120 words regardless of the number of batches, against about 40 words per batch in the first implementation. The vector cores need nothing per batch at all: the descriptor is written once per job, and a core derives its batch, its buffer and its row count from its own counts, and the moment it may start from the counters. The per-batch table that the first implementation kept for the cores, seven words per batch written by the control core and read by eight cores, disappears with the named counters that made it necessary.
+
+\subsection{A Decode Step, End to End}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{protocol_job}
+\caption{One job between a requester and an owner under the protocol. Solid orange arrows are headers pushed as one NoC beat into the receiver's queue; dashed green arrows are payloads pulled by the consumer's DMA engine; the dotted red arrow is the acknowledgement, a counter increment. Each control core wakes once per job; the batches of a job run between the engines and the vector cores with no core in the control path.}
+\label{fig:protocol_job}
+\end{figure}
+
+Fig.~\ref{fig:protocol_job} follows one job through a decode step. The host launches the step. Each requester's control core composes one job request header per owner of its query, 64 in the full system, and pushes each into the owner's job request queue as one NoC beat; the row list and the query vector stay in the requester's L1. An owner's control core is woken by its queue, pops the next header, instantiates the owner's recipe into the looped command blocks and the job descriptor, pushes them, and sleeps; the owner's second DMA engine pulls the list and the query into the job's context. From here on the job runs without a core in the control path: for every batch the first DMA engine gathers the K and V rows from the channel when the landing slot is free, the tensor unit computes the scores when the rows have landed, the eight vector cores wake, compute the softmax of their heads and increment their counter, the transpose engine and the tensor unit finish the batch, and each completion releases the next command through a counter. When the last back GEMM of the job completes, the second DMA engine, whose return command was composed at job open with that completion as its condition, pushes the partial request header into the requester's partial request queue. The requester's control core is woken, composes the pull of the partial result and its merge, and sleeps; its DMA engine fetches the \SI{8}{\kibi\byte} partial into a landing slot it chose, the vector cores and the tensor unit fold it into the query's accumulator, and the completion of the fetch increments the owner's acknowledgement counter, which frees the owner's context for the next job. After the last owner's partial has been merged, the query's output is ready, and the step ends with the system-wide synchronization, after which the host takes over.
+
+Counted per job, the owner's control core wakes once, the requester's control core wakes once per partial, and the vector cores wake once per batch; every other transition in the cluster is a counter reaching a threshold. In the first implementation the owner's control core woke, or spun, at every one of the five completions of every batch and wrote about 61 registers in between; the protocol replaces that with the one composition at job open.
 
 \section{A Latency Model of One Decode Step}\label{sec:model}
 
