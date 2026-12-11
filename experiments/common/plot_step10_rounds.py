@@ -28,9 +28,9 @@ b1 = ax.bar([i - w / 2 for i in x], a44, w, color="#1269B0", label="4x4, 16 requ
 b2 = ax.bar([i + w / 2 for i in x], a88, w, color="#A8322C", label="8x8, 64 requesters, 64-row jobs")
 for b, v in zip(list(b1) + list(b2), a44 + a88):
     if v == v: ax.text(b.get_x() + b.get_width() / 2, v + 1, f"{v:.0f}", ha="center", va="bottom", fontsize=7.5)
-ax.axhline(80, color="#168638", lw=1.2, ls="--"); ax.text(len(labels) - 0.55, 81, "goal 80 %", color="#168638", fontsize=8, ha="right")
-ax.axhline(83, color="grey", lw=0.8, ls=":"); ax.text(-0.45, 84, "ceiling test at 64 outstanding: 83 %", color="grey", fontsize=7.5)
+ax.axhline(80, color="#168638", lw=1.2, ls="--"); ax.text(2.5, 81.5, "goal 80 %", color="#168638", fontsize=8, ha="center")
+ax.axhline(83, color="grey", lw=0.8, ls=":"); ax.text(2.5, 86, "local-only ceiling test at 64 outstanding: 83 %", color="grey", fontsize=7.5, ha="center")
 ax.set_xticks(list(x)); ax.set_xticklabels(labels, fontsize=8); ax.set_ylim(0, 105); ax.set_ylabel("channel bandwidth used while active, % of 57.6 GB/s", fontsize=8)
-ax.tick_params(axis="y", labelsize=8); ax.legend(fontsize=8, loc="upper left", frameon=False); ax.spines[["top", "right"]].set_visible(False)
+ax.tick_params(axis="y", labelsize=8); ax.legend(fontsize=8, loc="lower left", frameon=True, framealpha=0.9); ax.spines[["top", "right"]].set_visible(False)
 ax.set_title("Step 10: the rounds toward 80 % while active (uniform list, 4-token blocks, job FIFO and templates)", fontsize=9)
 out = "experiments/sparse_attention_framework/protocol/slides/slide_rounds_active.png"; fig.tight_layout(); fig.savefig(out); print("wrote", out)

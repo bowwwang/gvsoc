@@ -2,7 +2,7 @@
  "output": "../qs3d_2026_12_11_gather-ceiling-review.pptx",
  "footer": "QuantSparse 3D - Bowen Wang, Chi Zhang",
  "title": {
-  "text": "QuantSparse3D 2026-12-11 Review: the gather ceiling",
+  "text": "QuantSparse3D 2026-12-11 Review: the gather ceiling and the rounds toward 80 %",
   "subtitle": "Integrated Systems Laboratory (ETH Z\u00fcrich)",
   "people": [
    [
@@ -269,6 +269,48 @@
     ]
    },
    "left_width": 5.6
+  },
+  {
+   "title": "Result: five fix rounds, 4x4 and 8x8",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_rounds_active.png",
+   "caption": "Channel bandwidth used while active, per round (uniform list, 4-token blocks, job FIFO and templates; the 8x8 at 64-row jobs, the 4x4 at 256-row jobs). Rounds 1 to 4 change the kernel only; round 5 raises the tile's outstanding requests from 64 to 256."
+  },
+  {
+   "title": "Result: what the rounds taught",
+   "bullets": [
+    "**Round 1, conditions instead of waits (6 contexts): no gain.** The open waited for the pulls in 14 of 64 jobs only; the take, the context and the list were early, the open late: core 0 busy",
+    "**Round 2, the memory-backed job FIFO: no gain.** The instrumented loop: the header read costs 0.034 us, the checks 0.02, the locks 0.05, the fetch-unit wait 0.006 \u2192 the register port was never the cost",
+    "**Rounds 3 and 4, the partial as one transfer, no divisions, the poll guarded:** {red|-3 points} (without the ticket ring {red|-11 points}: the merge core polling 64 flags slows every core). The second engine's transfers per job fell from five to four and its latency did not move",
+    "**Round 5, 256 outstanding requests per tile:** {green|4x4 82 \u2192 96 %}, {green|8x8 60 \u2192 63.5 %}. The V descriptors now stream at **53 GB/s (92 %)**; the K descriptors at 41: the refills after a late list",
+    "\u2192 the four kernel rounds moved the same 4.6 KB per job through the second engine; what bounds the 8x8 is not instructions"
+   ]
+  },
+  {
+   "title": "Result: the structural bound of the 8x8",
+   "bullets": [
+    "## Measured on round 5's trace (median owner)",
+    "The second engine's four transfers per job take **2.6 to 2.8 us** each, twelve in flight: about one per 0.2 us, the 4-byte word as slow as the 2-KB partial",
+    "The list lands 0.28 us before the engine runs dry in the median, **after it in a quarter of the jobs**; core 0 sleeps for headers 15 times",
+    "The DMA model pipelines transfers and bursts; the outstanding count no longer binds",
+    "## The port",
+    "The tile's NoC port is **64 B per cycle = 64 GB/s** per direction, and the local DRAM rows cross it",
+    "A channel at 53 GB/s holds **83 %** of the inbound port; the second engine's inbound data (list, query, landing partials: about 4 GB/s on the 8x8, 0.3 on the 4x4) **queues behind it**",
+    "At the goal (46 GB/s of gather) the port carries ~50 GB/s on average, 57 while streaming: feasible, with queueing \u2192 the pull must be issued earlier than its 2.6 us latency"
+   ]
+  },
+  {
+   "title": "Next step: lead time and bytes",
+   "bullets": [
+    "**Round 6 (running): eight contexts** on round 5's variant and kernel: the take runs 3.5 us ahead instead of 2.6 (ten contexts do not fit the 512 KB TCDM)",
+    "**The ceiling for 16-KB descriptors** (64-row jobs, local only, 256 outstanding) is being measured: the bound the 8x8 can reach at this job size",
+    "If the bound is above 80 % and round 6 falls short: fewer bytes through the second engine (the query is 2 of the 4.6 KB per job) or a wider port: the design decision for the protocol's cluster",
+    "The protocol's own answers in the measurements: the memory-backed FIFO and the one-transfer return work as specified and cost nothing; the ring with a ticket beats a flag scan; conditions replace waits at no cost"
+   ]
+  },
+  {
+   "title": "Backup: round 5, 8x8, used/available per channel",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-64-requesters_B_lsa-iid-seed1_4-token-blocks_ni256-one-return-ring-lean-loop-stripe4.png",
+   "caption": "Round 5 (256 outstanding, one-transfer return, lean loop): used/available per channel over the window and while active (0..1)."
   },
   {
    "title": "Backup: the 4x4 point's channel map",
