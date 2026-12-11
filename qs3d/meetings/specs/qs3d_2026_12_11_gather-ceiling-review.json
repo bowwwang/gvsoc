@@ -271,41 +271,46 @@
    "left_width": 5.6
   },
   {
-   "title": "Result: five fix rounds, 4x4 and 8x8",
+   "title": "Result: nine fix rounds, 4x4 and 8x8",
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_rounds_active.png",
-   "caption": "Channel bandwidth used while active, per round (uniform list, 4-token blocks, job FIFO and templates; the 8x8 at 64-row jobs, the 4x4 at 256-row jobs). Rounds 1 to 4 change the kernel only; round 5 raises the tile's outstanding requests from 64 to 256."
+   "caption": "Channel bandwidth used while active, per round (uniform list, 4-token blocks, job FIFO and templates; the 8x8 at 64-row jobs, the 4x4 at 256-row jobs). Rounds 1-4 and 8-9 change the kernel (9 adds a third DMA engine); 5 and 7 the mesh interface and routers; 6 the contexts."
   },
   {
    "title": "Result: what the rounds taught",
    "bullets": [
-    "**Round 1, conditions instead of waits (6 contexts): no gain.** The open waited for the pulls in 14 of 64 jobs only; the take, the context and the list were early, the open late: core 0 busy",
-    "**Round 2, the memory-backed job FIFO: no gain.** The instrumented loop: the header read costs 0.034 us, the checks 0.02, the locks 0.05, the fetch-unit wait 0.006 \u2192 the register port was never the cost",
-    "**Rounds 3 and 4, the partial as one transfer, no divisions, the poll guarded:** {red|-3 points} (without the ticket ring {red|-11 points}: the merge core polling 64 flags slows every core). The second engine's transfers per job fell from five to four and its latency did not move",
-    "**Round 5, 256 outstanding requests per tile:** {green|4x4 82 \u2192 96 %}, {green|8x8 60 \u2192 63.5 %}. The V descriptors now stream at **53 GB/s (92 %)**; the K descriptors at 41: the refills after a late list",
-    "\u2192 the four kernel rounds moved the same 4.6 KB per job through the second engine; what bounds the 8x8 is not instructions"
+    "**Rounds 1-4 (conditions, memory-backed FIFO, one-transfer return, lean loop): no gain.** Core 0's loop was never the pacer; the register port costs 0.034 us per job",
+    "**Round 5, 256 outstanding requests per tile: {green|4x4 82 \u2192 96 %}, {green|8x8 60 \u2192 63.5 %}.** The channel streams V descriptors at 53 GB/s; the 16-KB-descriptor ceiling, measured: **99 %**",
+    "**Rounds 6 and 7 (eight contexts; VOQ routers): no gain.** The pull latency grows with the number in flight at any lead time and under any router: it is not the path",
+    "**Round 8, the returns moved to the gather engine: {red|8x8 56 %}, {red|4x4 80 %}** \u2014 but the pulls alone on engine 2 land in **0.12 us** instead of 2.9: the queue was the problem",
+    "**Round 9, a third DMA engine for the returns: {green|8x8 64 \u2192 74.9 %}**, every channel between 70 and 79 %, the 4x4 back at 97 %"
    ]
   },
   {
-   "title": "Result: the structural bound of the 8x8",
+   "title": "Result: the queue, not the path",
    "bullets": [
-    "## Measured on round 5's trace (median owner)",
-    "The second engine's four transfers per job take **2.6 to 2.8 us** each, twelve in flight: about one per 0.2 us, the 4-byte word as slow as the 2-KB partial",
-    "The list lands 0.28 us before the engine runs dry in the median, **after it in a quarter of the jobs**; core 0 sleeps for headers 15 times",
-    "The DMA model pipelines transfers and bursts; the outstanding count no longer binds",
-    "## The port",
-    "The tile's NoC port is **64 B per cycle = 64 GB/s** per direction, and the local DRAM rows cross it",
-    "A channel at 53 GB/s holds **83 %** of the inbound port; the second engine's inbound data (list, query, landing partials: about 4 GB/s on the 8x8, 0.3 on the 4x4) **queues behind it**",
-    "At the goal (46 GB/s of gather) the port carries ~50 GB/s on average, 57 while streaming: feasible, with queueing \u2192 the pull must be issued earlier than its 2.6 us latency"
+    "## What the kernel's conditions wait for",
+    "A transfer's **retirement** on its engine's single in-order queue: a pull retires only after every earlier return and pull on that queue, twelve in flight, however early its own data landed",
+    "A 2-KB remote write takes 0.6 us alone and 3 to 5 us queued; a 512-byte pull behind it the same: **the returns poison whatever queue they share** (engine 2: the lists late; the gather engine: the gathers late)",
+    "## The protocol's rule, measured",
+    "Layer C: a counter per completion kind is valid only with an **in-order queue per kind**. Today's kernel had pulls and returns on one queue",
+    "Round 9 restores it: pulls on engine 2, returns on a third engine, gathers on the first \u2192 the list lands 1 us before the engine runs dry, the pull latency 0.3 us",
+    "## What remains at 75 %",
+    "The tensor unit's single queue: the score GEMM of job j+1 waits behind the back GEMM of job j through the 0.35 us softmax latency (the score GEMM starts 1.05 us after its K landed) \u2014 **decision A7/A8**, two queues on the tensor unit"
    ]
   },
   {
-   "title": "Next step: lead time and bytes",
+   "title": "Next step: two queues on the tensor unit",
    "bullets": [
-    "**Round 6 (running): eight contexts** on round 5's variant and kernel: the take runs 3.5 us ahead instead of 2.6 (ten contexts do not fit the 512 KB TCDM)",
-    "**The ceiling for 16-KB descriptors** (64-row jobs, local only, 256 outstanding) is being measured: the bound the 8x8 can reach at this job size",
-    "If the bound is above 80 % and round 6 falls short: fewer bytes through the second engine (the query is 2 of the 4.6 KB per job) or a wider port: the design decision for the protocol's cluster",
-    "The protocol's own answers in the measurements: the memory-backed FIFO and the one-transfer return work as specified and cost nothing; the ring with a ticket beats a flag scan; conditions replace waits at no cost"
+    "**Round 10 (running): A7/A8 in software** \u2014 a batch's back GEMM enqueued in the next batch's command block, after that batch's score GEMM, so the unit computes the next scores while the softmax runs; expected: the gather becomes the pacer at ~0.6 us per job",
+    "The hardware form: two in-order queues on the tensor unit, one per completion kind, with a counter each \u2014 the cluster of the protocol note",
+    "Measured answers for the protocol: queues per kind are not optional (rounds 8 and 9); the memory-backed FIFO and the one-transfer return cost nothing and gain nothing here; conditions replace waits at no cost; a ring with a ticket beats a flag scan",
+    "Bookkeeping: the launchers must export the time limit (default 900 s); a kernel option is a define only if the generator lists it"
    ]
+  },
+  {
+   "title": "Backup: round 9, 8x8, used/available per channel",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-64-requesters_B_lsa-iid-seed1_4-token-blocks_third-engine-returns-stripe4.png",
+   "caption": "Round 9 (third engine for the returns): used/available per channel over the window and while active (0..1)."
   },
   {
    "title": "Backup: round 5, 8x8, used/available per channel",
