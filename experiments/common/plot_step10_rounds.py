@@ -21,7 +21,8 @@ rounds = [("baseline\n(no markers)", "job-fifo-command-template_ndesc3_stripe4",
           ("6 eight\ncontexts", "ni256_one-return-ring-lean-loop_job-fifo-command-template_ra8_stripe4", "ni256_one-return-ring-lean-loop_job-fifo-command-template_ra10_stripe4", V256, V256),
           ("7 VOQ\nrouters", "voq-ni256_one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", "voq-ni256_one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", VVOQ, VVOQ),
           ("8 returns on\ngather engine", "voq-ni256_returns-on-gather-engine_job-fifo-command-template_ra6_stripe4", "voq-ni256_returns-on-gather-engine_job-fifo-command-template_ra6_stripe4", VVOQ, VVOQ),
-          ("9 third engine\nfor returns", "third-engine-returns_job-fifo-command-template_ra6_stripe4", "third-engine-returns_job-fifo-command-template_ra6_stripe4", VD3, VD3)]
+          ("9 third engine\nfor returns", "third-engine-returns_job-fifo-command-template_ra6_stripe4", "third-engine-returns_job-fifo-command-template_ra6_stripe4", VD3, VD3),
+          ("10 deferred\nback GEMM", "deferred-back-gemm_job-fifo-command-template_ra6_stripe4", "deferred-back-gemm_job-fifo-command-template_ra6_stripe4", VD3, VD3)]
 labels, a44, a88, g88 = [], [], [], []
 for lab, n8, n4, v8, v4 in rounds:
     r8 = active(v8.format(m="m8_"), f"8x8_B_lsa-iid_seed1_r64_{n8}"); r4 = active(v4.format(m=""), f"4x4_B_lsa-iid_seed1_r16_{n4}")
@@ -35,7 +36,7 @@ for b, v in zip(list(b1) + list(b2), a44 + a88):
 ax.axhline(80, color="#168638", lw=1.2, ls="--"); ax.text(4.0, 81.5, "goal 80 %", color="#168638", fontsize=8, ha="center")
 ax.axhline(83, color="grey", lw=0.8, ls=":"); ax.text(1.5, 86, "local-only ceiling, 48-KB descriptors, 64 outstanding: 83 %", color="grey", fontsize=7, ha="center")
 ax.axhline(99, color="grey", lw=0.8, ls=":"); ax.text(1.5, 100.5, "local-only ceiling, 16-KB descriptors, 256 outstanding: 99 %", color="grey", fontsize=7, ha="center")
-ax.set_xticks(list(x)); ax.set_xticklabels(labels, fontsize=7); ax.set_ylim(0, 108); ax.set_ylabel("channel bandwidth used while active, % of 57.6 GB/s", fontsize=8)
+ax.set_xticks(list(x)); ax.set_xticklabels(labels, fontsize=6.5); ax.set_ylim(0, 108); ax.set_ylabel("channel bandwidth used while active, % of 57.6 GB/s", fontsize=8)
 ax.tick_params(axis="y", labelsize=8); ax.legend(fontsize=8, loc="lower left", frameon=True, framealpha=0.9); ax.spines[["top", "right"]].set_visible(False)
 ax.set_title("Step 10: the rounds toward 80 % while active (uniform list, 4-token blocks, job FIFO and templates)", fontsize=9)
 out = "experiments/sparse_attention_framework/protocol/slides/slide_rounds_active.png"; fig.tight_layout(); fig.savefig(out); print("wrote", out)
