@@ -790,6 +790,38 @@ def stage_points(stage):
         for tag, extra in (('ndesc3', dict(ndesc=3)), ('ndesc4', dict(ndesc=4)), ('pair-gather_ndesc4', dict(pair_gather=1, ndesc=4))):   # ndesc3 = the pitch point without markers, for the DRAM recorder
             pts.append((v, point(f'step10/8x8_B_lsa-iid_seed1_r64_job-fifo-command-template_{tag}_stripe4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv',
                                  compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=4, **kept, **B, **extra)))
+    elif stage in ('step10_feed_4x4', 'step10_feed_8x8'):
+        # 2026-12-11 21:00 (the user: go ahead with the fix): feed the engine across the job boundary. The kernel's open no longer
+        # waits for the list and Q to land nor for the previous return; the gathers and the front GEMM carry those as conditions
+        # (ssw_dataflow_b_sb.h, step 10). Two points per mesh: four contexts (today's) and six, to separate the conditions from
+        # the depth. Uniform list, 4-token blocks, job FIFO + templates, no markers (the markers cost 2.5 %).
+        kept = dict(merge_incremental=1, arrival_queue=1, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1,
+                    cheap_take=1, batch=192, merge_core=1, mc_sleep=1, job_fifo=1, cmd_block=1)
+        B = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        if stage == 'step10_feed_4x4':
+            v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+            trace, n, tag = 'T1024k_rl64_qrl1_s1', 16, '4x4'
+        else:
+            v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+            trace, n, tag = 'T1024k_rl64_qrl1_s1_q64', 64, '8x8'
+        for ra in (4, 6):
+            pts.append((v, point(f'step10/{tag}_B_lsa-iid_seed1_r{n}_feed_job-fifo-command-template_ra{ra}_stripe4/t0', 'mem3d', trace, rows='kv',
+                                 compute='full', steps=n, requesters=n, attn='v3', ctx_mult=n, stripe_block=4, run_ahead=ra, **kept, **B)))
+        if stage == 'step10_feed_8x8':
+            # the traced point for the anatomy (fine markers, as the pitch point): six contexts
+            pts.append((v, point(f'step10/{tag}_B_lsa-iid_seed1_r{n}_feed_markers-fine_job-fifo-command-template_ra6_stripe4/t0', 'mem3d', trace, rows='kv',
+                                 compute='full', steps=n, requesters=n, attn='v3', ctx_mult=n, stripe_block=4, run_ahead=6, trace_stages=2, **kept, **B)))
+    elif stage == 'step10_loop_8x8':
+        # 2026-12-11: the control core's loop budget. The boundary anatomy of the pitch trace showed core 0 opening job j+1 after the
+        # engine ran dry although the context, the take and the list were all early; its exclusive time per job sums to the pitch,
+        # and 0.6 us of it is unmarked loop code (the converter's 'bookkeeping'). Six markers on that code (header read and
+        # pop, the loop's checks, both lock acquisitions, the wait for the fetch unit, the requester poll); one traced point.
+        kept = dict(merge_incremental=1, arrival_queue=1, early_take=1, fold_budget=0, back_from_zero=1, qt_from_requester=1,
+                    cheap_take=1, batch=192, merge_core=1, mc_sleep=1, job_fifo=1, cmd_block=1)
+        B = dict(dataflow='B', control_core=1, ndesc=3, kv_split=1, scoreboard=1)
+        v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1}
+        pts.append((v, point('step10/8x8_B_lsa-iid_seed1_r64_feed_markers-loop_job-fifo-command-template_ra6_stripe4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv',
+                             compute='full', steps=64, requesters=64, attn='v3', ctx_mult=64, stripe_block=4, run_ahead=6, trace_stages=2, **kept, **B)))
     elif stage == 'step9_stripe_pair_8x8':
         # 2026-12-03: the striping sweep of step9_stripe_baseline_8x8 (16, 8, 4, 2, 1 tokens; uniform and convoy; 64 requesters;
         # kept kernel) with the pair gather, the only change against the baseline points: skew, aggregate DRAM throughput and
@@ -1053,7 +1085,7 @@ def collect():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'step9_trace_convoy_8x8', 'step9_stripe_convoy_8x8', 'step9_slots_convoy_8x8', 'step9_stripe_uniform_8x8', 'step9_stripe_baseline_8x8', 'step9_pair_4x4', 'step9_stripe_pair_8x8', 'step9_debug_4x4_baseline', 'step9_stripe_pair_slots_8x8', 'step9_trace_pair_8x8', 'step10_ceiling_4x4', 'step10_ceiling_8x8', 'step10_pitch_4x4', 'step10_pitch_8x8', 'step10_shape_8x8', 'step10_shape2_8x8', 'collect'))
+    ap.add_argument('stage', choices=('step2', 'step3', 'step4', 'step4b', 'step4c', 'step4d', 'step5', 'step5pq', 'step5b', 'step5pf', 'step5pre', 'step5cc', 'step5d2', 'step5m8', 'step5x8', 'step5ks', 'step5sb', 'step5m8sb', 'step5bd', 'step5m8bd', 'step6_4x4', 'step6_8x8_64req', 'step6_8x8_32req', 'step6_8x8_16req', 'step6_trace', 'step6_write_burst_check', 'step6_whole_burst_4x4', 'step6_whole_burst_8x8_64req', 'step6_whole_burst_8x8_32req', 'step6_whole_burst_8x8_16req', 'step7_4x4', 'step7_8x8', 'step6_stall_trace', 'step6_trace_4x4', 'step7_trace_4x4', 'step8_4x4', 'step8_rebench_4x4', 'step8_8x8', 'step8_8x8_r32', 'step8_8x8_r64', 'step8_trace_8x8', 'step8_trace_fine', 'step8_core0_4x4', 'step8_core0_4x4_batch', 'step8_core0_4x4_merge', 'step8_core0_8x8', 'step8_core0_8x8_diag', 'step8_core0_4x4_lock', 'step8_group_4x4', 'step8_group_8x8', 'step8_group_8x8_single', 'step8_group_8x8_ni128', 'step8_group_4x4_debug', 'step8_group_4x4_noc', 'step8_group_8x8_link1024', 'step8_group_4x4_order', 'step8_group_8x8_order', 'step8_group_4x4_fifo', 'step8_group_4x4_voq', 'step8_group_8x8_fifo', 'step9_precomp_4x4', 'step9_fifo_4x4', 'step9_fifo_8x8', 'step9_cblk_4x4', 'step9_cblk_8x8', 'step9_trace_convoy_8x8', 'step9_stripe_convoy_8x8', 'step9_slots_convoy_8x8', 'step9_stripe_uniform_8x8', 'step9_stripe_baseline_8x8', 'step9_pair_4x4', 'step9_stripe_pair_8x8', 'step9_debug_4x4_baseline', 'step9_stripe_pair_slots_8x8', 'step9_trace_pair_8x8', 'step10_ceiling_4x4', 'step10_ceiling_8x8', 'step10_pitch_4x4', 'step10_pitch_8x8', 'step10_shape_8x8', 'step10_shape2_8x8', 'step10_feed_4x4', 'step10_feed_8x8', 'step10_loop_8x8', 'collect'))
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--skip-hw', action='store_true')
     ap.add_argument('--report-only', action='store_true', help='no build, no run: analyze an existing run again and write its record')
