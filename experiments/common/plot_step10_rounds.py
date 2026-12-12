@@ -15,8 +15,8 @@ def active(variant, name):
 rounds = [("baseline\n(no markers)", "job-fifo-command-template_ndesc3_stripe4", "markers-fine_job-fifo-command-template_stripe4", V64, V64),
           ("1 conditions\n6 contexts", "feed_job-fifo-command-template_ra6_stripe4", "feed_job-fifo-command-template_ra6_stripe4", V64, V64),
           ("2 memory\nFIFO", "memory-fifo_job-fifo-command-template_ra6_stripe4", "memory-fifo_job-fifo-command-template_ra6_stripe4", V64, V64),
-          ("3 one return,\nno ring", "one-return-lean-loop_job-fifo-command-template_ra6_stripe4", "one-return-lean-loop_job-fifo-command-template_ra6_stripe4", V64, V64),
-          ("4 one return,\nring", "one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", "one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", V64, V64),
+          ("3 one\nreturn,\nno ring", "one-return-lean-loop_job-fifo-command-template_ra6_stripe4", "one-return-lean-loop_job-fifo-command-template_ra6_stripe4", V64, V64),
+          ("4 one\nreturn,\nring", "one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", "one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", V64, V64),
           ("5 interface\n256 out-\nstanding", "ni256_one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", "ni256_one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", V256, V256),
           ("6 eight\ncontexts", "ni256_one-return-ring-lean-loop_job-fifo-command-template_ra8_stripe4", "ni256_one-return-ring-lean-loop_job-fifo-command-template_ra10_stripe4", V256, V256),
           ("7 VOQ\nrouters", "voq-ni256_one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", "voq-ni256_one-return-ring-lean-loop_job-fifo-command-template_ra6_stripe4", VVOQ, VVOQ),
@@ -36,7 +36,7 @@ b1 = ax.bar([i - w / 2 for i in x], a44, w, color="#1269B0", label="4x4, 16 requ
 b2 = ax.bar([i + w / 2 for i in x], a88, w, color="#A8322C", label="8x8, 64 requesters, 64-row jobs")
 for b, v in zip(list(b1) + list(b2), a44 + a88):
     if v == v: ax.text(b.get_x() + b.get_width() / 2, v + 1, f"{v:.0f}", ha="center", va="bottom", fontsize=7.5)
-ax.axhline(80, color="#168638", lw=1.2, ls="--"); ax.text(7.5, 81.5, "goal 80 %", color="#168638", fontsize=8, ha="center")
+ax.axhline(80, color="#168638", lw=1.2, ls="--"); ax.text(12.45, 84.3, "goal 80 %", color="#168638", fontsize=8, ha="right")
 ax.axhline(83, color="grey", lw=0.8, ls=":"); ax.text(1.5, 86, "local-only ceiling, 48-KB descriptors, 64 outstanding: 83 %", color="grey", fontsize=7, ha="center")
 ax.axhline(99, color="grey", lw=0.8, ls=":"); ax.text(1.5, 100.5, "local-only ceiling, 16-KB descriptors, 256 outstanding: 99 %", color="grey", fontsize=7, ha="center")
 ax.set_xticks(list(x)); ax.set_xticklabels(labels, fontsize=6.0); ax.set_ylim(0, 108); ax.set_ylabel("channel bandwidth used while active, % of 57.6 GB/s", fontsize=8)
