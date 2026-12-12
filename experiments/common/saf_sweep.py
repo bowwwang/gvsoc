@@ -1018,6 +1018,8 @@ def stage_points(stage):
             v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1, 'ni': 256, 'router_mode': 2, 'd3': 1}
             pts.append((v, point('step10/4x4_B_lsa-iid_seed1_r16_looped-blocks_job-fifo-command-template_ra6_stripe4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv',
                                  compute='full', steps=16, requesters=16, attn='v3', ctx_mult=16, stripe_block=4, **kept, **B)))
+            pts.append((v, point('step10/4x4_B_lsa-iid_seed1_r16_looped-blocks_markers-loop_job-fifo-command-template_ra6_stripe4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1', rows='kv',
+                                 compute='full', steps=16, requesters=16, attn='v3', ctx_mult=16, stripe_block=4, trace_stages=2, **kept, **B)))   # 2026-12-12: the 4x4 with markers (the row-count diagnosis)
         else:
             v = {'rh': 128, 'rw': 8, 'rp': 0, 'spatz': 9, 'plain': 0, 'dma2': 1, 'mesh': 8, 'sb': 1, 'wb': 1, 'tcdm': 512, 'jf': 1, 'cb': 1, 'ni': 256, 'router_mode': 2, 'd3': 1}
             pts.append((v, point('step10/8x8_B_lsa-iid_seed1_r64_looped-blocks_job-fifo-command-template_ra6_stripe4/t0', 'mem3d', 'T1024k_rl64_qrl1_s1_q64', rows='kv',
