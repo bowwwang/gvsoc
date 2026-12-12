@@ -24,11 +24,11 @@
   "bullets": [
    "**Progress Update**",
    [
-    "Where we stand, in plain words: 55 % → 75 % → R15FULL % of the channel used while active (full 8x8, 64 requesters)",
+    "Where we stand, in plain words: 55 % → 75 % → 77.1 % of the channel used while active (full 8x8, 64 requesters)",
     "Recap: the goal, the metric, the ceiling (83 %) and the two measurements of 2026-12-11",
     "Rounds 1 to 9: the queue, not the path (+11 points)",
     "Rounds 10 to 14: the job boundary, the looped blocks, the false trails and what they taught",
-    "Round 15: the merge core's hidden stall, the folds on their own core (R15DELTA)",
+    "Round 15: the merge core's hidden stall, the folds on their own core (+2.2 points, 74.9 → 77.1 %)",
     "What is left to 80 %, and the decision to stop here"
    ],
    "**Timeline**",
@@ -314,12 +314,12 @@
     "## The goal",
     "Each memory channel busy **80 %** of the time while it is in use (the ramp-up and the tail of a step set aside); 8x8 mesh, 64 requesters, the serving workload",
     "## Where we are",
-    "Baseline kernel **55 %** → round 9 **74.9 %** → round 15 **R15FULL %** on the full 8x8 (the short 8x8: 76.3 → **78.5 %**)",
+    "Baseline kernel **55 %** → round 9 **74.9 %** → round 15 **77.1 %** on the full 8x8 (the short 8x8: 76.3 → **78.5 %**)",
     "The 4x4 has been at 97 to 99 % since round 5: with 256-row jobs the channel paces; the 8x8's 64-row jobs expose every per-job cost",
     "## Three things cost time, found one after the other",
     "**1.** one DMA queue shared by two kinds of transfer → a third engine ({green|+11 points}, round 9)",
     "**2.** the control chain at the job boundary → trimmed, small gain (rounds 10, 11)",
-    "**3.** the merge core folding when it should return → the folds on their own core (round 15, {green|R15DELTA})",
+    "**3.** the merge core folding when it should return → the folds on their own core (round 15, {green|+2.2 points, 74.9 → 77.1 %})",
     "## What the misses taught",
     "The engine was never short of queued work (rounds 6, 14), the mesh path was never the limit (round 7), and the fine markers themselves stretched the control core's loop by 40 %: rounds 10 to 12 chased a pacer that was an artefact"
    ]
@@ -335,7 +335,7 @@
     "## 3. The merge core's hidden stall (round 15)",
     "On every cluster one core both folds the partials that come back for its own query and returns partials to other clusters. While it folds (64 folds of 0.28 us per step) it returns nothing, the job contexts behind those returns stay full, and the owner's loop stops for **8 to 10 us** per step",
     "The metric hid it: the stall sits in the middle of the channel's active span, so it counts as 'active but idle'; on the full 8x8 every cluster is a requester, so every owner pays it once per step",
-    "The folds on a core of their own, the merge core only returns: {green|short 8x8 76.3 → 78.5 %, full 8x8 R15DELTA}"
+    "The folds on a core of their own, the merge core only returns: {green|short 8x8 76.3 → 78.5 %, full 8x8 +2.2 points, 74.9 → 77.1 %}"
    ]
   },
   {
