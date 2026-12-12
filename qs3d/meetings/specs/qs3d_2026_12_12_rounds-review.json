@@ -366,8 +366,9 @@
     {
      "bullets": [
       "The ceiling is **83 %** at 4-token blocks (87 at 8): 80 % leaves 3 points of margin",
-      "The engine delivers 89 % of the channel while the owner is active; the rest is the owners' idle time: short waits for a free context (0.9 us per owner per step) and the clusters finishing at different times",
-      "The traced round-15 point says which of the two remains (R15TRACED)"
+      "Round 15, the full 8x8 without markers: the control core's pitch is **0.69 us**, the gather's own length → the engine paces; no owner stalls longer than 1.5 us any more",
+      "What remains: **4.2 us of short waits per owner per step** (9 % of the 48-us window: the context waits and the job boundaries, 64 of them), and the engine's streaming rate inside its activity (85 to 89 % of the channel: the request pipeline refills at every descriptor). 0.91 x 0.85 = **0.77**",
+      "Traced: the fold core carries the 64 folds (23 us per step, 0.36 each) off the merge core; the returns' 4-byte ring tickets take 0.8 us behind the 2-KB partial on the same in-order engine"
      ]
     },
     {

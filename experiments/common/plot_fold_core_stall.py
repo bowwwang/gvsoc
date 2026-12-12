@@ -11,14 +11,21 @@ PTS = [("before: the merge core folds and returns\n(round eleven's kernel, short
 OUT = "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_fold_core_stall.png"
 al = re.compile(r'^(\d+): \d+: \[/chip/cluster_(\d+)/idma/fe/trace\s*\] Allocated transfer ID')
 
+CACHE = OUT.replace(".png", ".json")                                  # the K-issue times, kept once the raw logs are cleaned away
+
 def issues(name):
+    import json, os
+    cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
+    if name in cache: return {int(c): v for c, v in cache[name].items()}
     alloc = collections.defaultdict(list)
     for raw in open(f"{R}/{name}/t0/hw-gather/run/simulation.log", "rb"):
         if b'/idma/fe/trace' not in raw or b'Allocated' not in raw: continue
         m = al.match(raw.decode('utf-8', 'replace'))
         if m: alloc[int(m[2])].append(int(m[1]) / 1e6)
     t0 = min(min(v) for v in alloc.values())
-    return {c: [t - t0 for t in sorted(v)[0::2]] for c, v in alloc.items()}
+    k = {c: [round(t - t0, 4) for t in sorted(v)[0::2]] for c, v in alloc.items()}
+    cache[name] = {str(c): v for c, v in k.items()}; json.dump(cache, open(CACHE, "w"))
+    return k
 
 fig, axes = plt.subplots(1, 2, figsize=(8.75, 4.0), sharey=True)
 tmax = 0
