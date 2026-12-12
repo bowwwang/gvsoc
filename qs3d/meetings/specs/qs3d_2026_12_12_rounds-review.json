@@ -24,7 +24,7 @@
   "bullets": [
    "**Progress Update**",
    [
-    "Where we stand, in plain words: 55 % → 75 % → R15FULL % of the channel used while active (8x8, 64 requesters)",
+    "Where we stand, in plain words: 55 % → 75 % → R15FULL % of the channel used while active (full 8x8, 64 requesters)",
     "Recap: the goal, the metric, the ceiling (83 %) and the two measurements of 2026-12-11",
     "Rounds 1 to 9: the queue, not the path (+11 points)",
     "Rounds 10 to 14: the job boundary, the looped blocks, the false trails and what they taught",
@@ -280,10 +280,10 @@
    "title": "Result: what the rounds taught",
    "bullets": [
     "**Rounds 1-4 (conditions, memory-backed FIFO, one-transfer return, lean loop): no gain.** Core 0's loop was never the pacer; the register port costs 0.034 us per job",
-    "**Round 5, 256 outstanding requests per tile: {green|4x4 82 → 96 %}, {green|8x8 60 → 63.5 %}.** The channel streams V descriptors at 53 GB/s; the 16-KB-descriptor ceiling, measured: **99 %**",
+    "**Round 5, 256 outstanding requests per tile:** {green|4x4 82 → 96 %}, {green|8x8 60 → 63.5 %}. The channel streams V descriptors at 53 GB/s; the 16-KB-descriptor ceiling, measured: **99 %**",
     "**Rounds 6 and 7 (eight contexts; VOQ routers): no gain.** The pull latency grows with the number in flight at any lead time and under any router: it is not the path",
-    "**Round 8, the returns moved to the gather engine: {red|8x8 56 %}, {red|4x4 80 %}** — but the pulls alone on engine 2 land in **0.12 us** instead of 2.9: the queue was the problem",
-    "**Round 9, a third DMA engine for the returns: {green|8x8 64 → 74.9 %}**, every channel between 70 and 79 %, the 4x4 back at 97 %"
+    "**Round 8, the returns moved to the gather engine:** {red|8x8 56 %}, {red|4x4 80 %} — but the pulls alone on engine 2 land in **0.12 us** instead of 2.9: the queue was the problem",
+    "**Round 9, a third DMA engine for the returns:** {green|8x8 64 → 74.9 %}, every channel between 70 and 79 %, the 4x4 back at 97 %"
    ]
   },
   {
@@ -300,7 +300,7 @@
    ]
   },
   {
-   "title": "Result: round 10 ran, the tensor unit's two queues in software",
+   "title": "Result: round 10, two tensor-unit queues in software",
    "bullets": [
     "**Round 10 (A7/A8 in software)** — a batch's back GEMM enqueued in the next batch's command block, after that batch's score GEMM, so the unit computes the next scores while the softmax runs",
     "On the tensor unit it worked: the score GEMM starts the moment K lands; but the control core's block fill grew to 0.197 us per job and the 8x8 fell to **72.7 %** (the 4x4 98.8 %)",
@@ -314,32 +314,46 @@
     "## The goal",
     "Each memory channel busy **80 %** of the time while it is in use (the ramp-up and the tail of a step set aside); 8x8 mesh, 64 requesters, the serving workload",
     "## Where we are",
-    "Baseline kernel **55 %** → round 9 **74.9 %** → round 15 **R15FULL %** on the full 8x8 (the short 8x8: 76.3 → **78.5 %**); the 4x4 at 97 to 99 % since round 5",
-    "## The three things that cost time, found one after the other",
-    "**1. One queue for two kinds of transfer** (rounds 8 and 9): the returns of partial results and the pulls of lists shared one in-order DMA queue; a 512-byte pull waited behind 2-KB returns. A third engine for the returns: {green|+11 points}",
-    "**2. The chain at the job boundary** (rounds 10 and 11): the control core composes the next gather only after the next job's list has landed; the engine runs dry at half of the boundaries. Rewriting that chain gained little: {orange|the core was not the pacer once measured without markers}",
-    "**3. The merge core's hidden stall** (round 15): on every cluster one core both folds the partials that come back for its own query and returns partials to other clusters. While it folds (64 folds of 0.28 us per step) it returns nothing, the job contexts behind those returns stay full, and the owner's loop stops for **8 to 10 us** per step. Folds on their own core: {green|R15DELTA}",
+    "Baseline kernel **55 %** → round 9 **74.9 %** → round 15 **R15FULL %** on the full 8x8 (the short 8x8: 76.3 → **78.5 %**)",
+    "The 4x4 has been at 97 to 99 % since round 5: with 256-row jobs the channel paces; the 8x8's 64-row jobs expose every per-job cost",
+    "## Three things cost time, found one after the other",
+    "**1.** one DMA queue shared by two kinds of transfer → a third engine ({green|+11 points}, round 9)",
+    "**2.** the control chain at the job boundary → trimmed, small gain (rounds 10, 11)",
+    "**3.** the merge core folding when it should return → the folds on their own core (round 15, {green|R15DELTA})",
     "## What the misses taught",
-    "The engine was never short of queued work (rounds 6, 14), the mesh path was never the limit (round 7), and the fine markers themselves distorted the control core's loop by 40 % (rounds 10 to 12 chased a pacer that was an artefact)"
+    "The engine was never short of queued work (rounds 6, 14), the mesh path was never the limit (round 7), and the fine markers themselves stretched the control core's loop by 40 %: rounds 10 to 12 chased a pacer that was an artefact"
+   ]
+  },
+  {
+   "title": "Status: the three things that cost time, in plain words",
+   "bullets": [
+    "## 1. One queue for two kinds of transfer (rounds 8 and 9)",
+    "A cluster returns partial results to other clusters (2-KB writes) and pulls lists and queries for its own jobs (512-byte reads). Both went through one in-order DMA queue, so a small pull waited behind big returns: the next job's list came late and the gather engine ran dry",
+    "A third engine for the returns: {green|64 → 74.9 %}",
+    "## 2. The chain at the job boundary (rounds 10 and 11)",
+    "The control core composes the next gather only after the next job's list has landed; at half of the job boundaries the engine runs dry for a third of a gather. Rewriting that chain (the back GEMM deferred, the lean open) gained little: {orange|measured without markers, the core was not the pacer}",
+    "## 3. The merge core's hidden stall (round 15)",
+    "On every cluster one core both folds the partials that come back for its own query and returns partials to other clusters. While it folds (64 folds of 0.28 us per step) it returns nothing, the job contexts behind those returns stay full, and the owner's loop stops for **8 to 10 us** per step",
+    "The metric hid it: the stall sits in the middle of the channel's active span, so it counts as 'active but idle'; on the full 8x8 every cluster is a requester, so every owner pays it once per step",
+    "The folds on a core of their own, the merge core only returns: {green|short 8x8 76.3 → 78.5 %, full 8x8 R15DELTA}"
    ]
   },
   {
    "title": "Result: rounds 10 to 14, what each one taught",
    "bullets": [
-    "**Round 10, the back GEMM deferred into the next block (A7/A8 in software): {red|72.7 %}** (from 74.9). The tensor unit no longer waits for the softmax, but the bigger command block costs the control core 0.197 us per job",
-    "**Round 11, the lean open: 74.2 %.** The block fill trimmed to 0.166 us; the loop's remaining 0.66 us per job is 90 % tensor-unit register writes and TCDM stores under the gather's 53 GB/s",
-    "**Round 12, looped command blocks (the fetch unit adds strides, 36 writes per job become a pointer write): {red|66.5 %, dropped}** after four defects (template poisoning across clusters, stale conditions, the pending row count, the transposer threshold) — two hangs of two hours each to diagnose",
-    "**Measured without markers**: the control core's pitch is **0.663 us**, under the gather's 0.70 — it is not the pacer; the markers stretch it to 0.94. A core that never waits for a bank (upper bound) gains **+0.9 points** → the loop is not where the time goes",
-    "**Round 13, the requester's send off the control core: {red|73.0 % (short 8x8, from 76.3)}.** **Round 14, the gathers issued two jobs ahead (three forms): {red|61 to 63 %}** — the engine already holds 2.5 transfers in its queue and streams at 89 % of the channel while the owner is active; earlier gathers only queue behind older ones",
-    "**Eight contexts: 76.9 % (short, +0.6)**; the pair gather (one 512-byte request per token) fails the network audit → both set aside",
+    "**Round 10, the back GEMM deferred into the next block (A7/A8 in software):** {red|72.7 %} (from 74.9). The tensor unit no longer waits for the softmax, but the bigger command block costs the control core 0.197 us per job",
+    "**Round 11, the lean open:** 74.2 %. The block fill trimmed to 0.166 us; the loop's remaining 0.66 us per job is 90 % tensor-unit register writes and TCDM stores under the gather's 53 GB/s",
+    "**Round 12, looped command blocks** (the fetch unit adds strides, 36 writes per job become a pointer write): {red|66.5 %, dropped} after four defects (template poisoning across clusters, stale conditions, the pending row count, the transposer threshold) — two hangs of two hours each to diagnose",
+    "**Measured without markers:** the control core's pitch is **0.663 us**, under the gather's 0.70 — it is not the pacer; the markers stretch it to 0.94. A core that never waits for a bank (upper bound) gains **+0.9 points** → the loop is not where the time goes",
+    "**Round 13, the requester's send off the control core:** {red|73.0 %} (short 8x8, from 76.3). **Round 14, the gathers issued two jobs ahead (three forms):** {red|61 to 63 %} — the engine already holds 2.5 transfers in its queue and streams at 89 % of the channel while the owner is active; earlier gathers only queue behind older ones",
+    "**Eight contexts:** 76.9 % (short, +0.6); **the pair gather** (one 512-byte request per token) fails the network audit → both set aside",
     "→ by round 14 the engine, the path and the control core were each shown not to be the limit: {blue|the idle time had to be the owners stopping altogether}"
    ]
   },
   {
    "title": "Result: round 15, the merge core's hidden stall",
    "bullets": [
-    "Each tick: one K gather issued by the owner's control core on a requester cluster (short 8x8, 16 requesters). **Before**: every one of the 16 stalls for 8 to 10 us (red) when its own query's 64 partials come back — the merge core folds them and returns nothing meanwhile. **After**: the folds on the last softmax core, the merge core only returns; the window **21.7 → 14.3 us**, aggregate 1256 → **1453 GB/s**, while active 76.3 → **78.5 %**",
-    "Why the metric hid it: the stall sits in the middle of the active span, so it counts as 'active but idle'; on the full point every cluster is a requester, so every owner pays it once per step"
+    "One tick per K gather an owner issues (short 8x8, its 16 requester clusters). **Before:** each stalls **8 to 10 us** (red) when its own query's 64 partials come back: the merge core folds them and returns nothing meanwhile. **After:** the folds on the last softmax core, the merge core only returns → window **21.7 → 14.3 us**, 1256 → **1453 GB/s**, while active 76.3 → **78.5 %**"
    ],
    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_fold_core_stall.png"
   },
