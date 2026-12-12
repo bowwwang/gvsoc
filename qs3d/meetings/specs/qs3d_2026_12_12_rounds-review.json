@@ -1,0 +1,444 @@
+{
+ "output": "../qs3d_2026_12_12_rounds-review.pptx",
+ "footer": "QuantSparse 3D - Bowen Wang, Chi Zhang",
+ "title": {
+  "text": "QuantSparse3D 2026-12-12 Review: fifteen rounds toward 80 %, where we stand",
+  "subtitle": "Integrated Systems Laboratory (ETH Zürich)",
+  "people": [
+   [
+    "Bowen Wang",
+    "bowwang@iis.ee.ethz.ch"
+   ],
+   [
+    "Chi Zhang",
+    "chizhang@iis.ee.ethz.ch"
+   ],
+   [],
+   [
+    "Luca Benini",
+    "lbenini@iis.ee.ethz.ch"
+   ]
+  ]
+ },
+ "agenda": {
+  "bullets": [
+   "**Progress Update**",
+   [
+    "Where we stand, in plain words: 55 % → 75 % → R15FULL % of the channel used while active (8x8, 64 requesters)",
+    "Recap: the goal, the metric, the ceiling (83 %) and the two measurements of 2026-12-11",
+    "Rounds 1 to 9: the queue, not the path (+11 points)",
+    "Rounds 10 to 14: the job boundary, the looped blocks, the false trails and what they taught",
+    "Round 15: the merge core's hidden stall, the folds on their own core (R15DELTA)",
+    "What is left to 80 %, and the decision to stop here"
+   ],
+   "**Timeline**",
+   "**Discussion**"
+  ],
+  "timeline": {
+   "start": "2025-02",
+   "end": "2027-02",
+   "month": 22,
+   "phases": [
+    {
+     "name": "Literature Review",
+     "from": "2025-02",
+     "to": "2025-04",
+     "color": "#d9d9d9"
+    },
+    {
+     "name": "WP1",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#c6e2ea",
+     "done_until": "2026-06",
+     "done_color": "#c6e2ea"
+    },
+    {
+     "name": "WP2",
+     "from": "2025-04",
+     "to": "2026-06",
+     "color": "#d7dcc0"
+    },
+    {
+     "name": "WP3",
+     "from": "2026-06",
+     "to": "2027-02",
+     "color": "#e8a6a6"
+    }
+   ]
+  }
+ },
+ "slides": [
+  {
+   "title": "Recap: the goal and the metric",
+   "bullets": [
+    "## Metric",
+    "Per channel, bandwidth used / available (57.6 GB/s per stacked channel)",
+    [
+     "over the whole step window, and **while the channel is active** (first to last access)"
+    ],
+    "Uniform 8x8, 64 requesters, 4-token blocks, baseline kernel: **44 %** over the window, **55 %** while active (max channel 64 %)",
+    "## The question",
+    "Load is even → why is half the channel unused while it is active?",
+    "Goal (user): **above 80 % while active**; the ramp-up and the tail of the step are set aside",
+    "## Two measurements",
+    "**Ceiling**: what the channel gives when fed back to back, no compute",
+    "**Pitch anatomy**: the owner's time per job, with fine markers"
+   ]
+  },
+  {
+   "title": "Result: the channel's ceiling allows the goal",
+   "left": [
+    {
+     "heading": "Method"
+    },
+    {
+     "bullets": [
+      "Every cluster gathers the rows of **every query that live on its own channel**, back to back, no compute (dataflow A, `local_only`)",
+      "The owner's batch of 96 tokens, four ring slots, no NoC crossing"
+     ]
+    },
+    {
+     "heading": "Result"
+    },
+    {
+     "bullets": [
+      "**83 %** used while active at 4-token blocks, **87 %** at 8, on 16 and on 64 channels alike",
+      "About 32 requests in flight per channel; 1.82 activations per row at 4 tokens, 0.96 at 8"
+     ]
+    },
+    {
+     "heading": "Interpretation"
+    },
+    {
+     "bullets": [
+      "{green|The DRAM is not the obstacle}: the goal lies under the ceiling with 3 points of margin at 4 tokens, 7 at 8"
+     ]
+    }
+   ],
+   "right": {
+    "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_ceiling_vs_points.png",
+    "caption": "The ceiling test against the two uniform points with the same kernel (job FIFO + command templates)."
+   },
+   "left_width": 4.3
+  },
+  {
+   "title": "Result: 82 % on the 4x4, 59 % on the 8x8, same kernel",
+   "bullets": [
+    "## 4x4, 16 requesters",
+    "A job holds **256 rows** (4096 of a query over 16 owners), 3 batches",
+    "DMA engine busy **98 to 100 %** of the window; the gather of a job 2.7 us, the pitch 2.0 to 2.6 us → the **channel paces**",
+    "**82 %** while active, 73 % over the window",
+    "## 8x8, 64 requesters",
+    "A job holds **64 rows**, one batch of 32 KB",
+    "Pitch 0.86 us = gather 0.80 + 6 to 12 %; control core busy 0.59 us per job and idle 0.24 → **not the strict pacer any more** (the job FIFO and the templates did that)",
+    "**59 %** while active, 50 % over the window",
+    "## So",
+    "The difference is the **job size**, not the mesh: the loss is at the **job boundary**"
+   ]
+  },
+  {
+   "title": "Result: where the active span goes (8x8, median owner)",
+   "bullets": [
+    "The DMA engine **streams 82 %** of the active span (K pass 45 % at 37.6 GB/s, V pass 37 % at 45.1 GB/s) and is **idle 18 %**: 29 gaps in 64 jobs",
+    "Used while active = streaming share x streaming rate = 0.82 x 41 GB/s = **33.6 GB/s = 58 %** of 57.6"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_active_span_budget.png"
+  },
+  {
+   "title": "Result: fed back to back, the engine streams at the ceiling",
+   "bullets": [
+    "All 64 owners, 4112 K-pass descriptors: started **right behind the previous one: 47.1 GB/s** (82 % of peak = the ceiling); started **after a gap: 34.3 GB/s**",
+    "Fit of duration against size: **96 ns fixed per descriptor + bytes / 48.1 GB/s** → the asymptotic rate is the ceiling; each restart pays a refill of the request pipeline",
+    "→ {red|the loss is not in the DRAM, it is in the gaps and the restarts}"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_descriptor_rate.png"
+  },
+  {
+   "title": "Result: the gaps are the job boundary of the control chain",
+   "bullets": [
+    "The next job's first gather is issued a median **0.36 us after** the engine went idle (max 0.91): the engine's queue is empty for a third of a job's gather time at each of these boundaries",
+    "What core 0 was doing at that moment (median owner, 11.6 us of idle): **waiting for the next job's list and query to land** (55 %), the take's unmarked wait for a free context, the bookkeeping and reset of the job just opened",
+    "→ with one-batch jobs the per-job chain take → pull list and query → land → open, reset → compose → issue sits on the engine's critical path at every boundary; inside a job (4x4: 3 batches) the engine never waits"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_gap_anatomy.png"
+  },
+  {
+   "title": "Result: the concrete reason, in three numbers",
+   "left": [
+    {
+     "heading": "The reason, in three numbers"
+    },
+    {
+     "bullets": [
+      "The channel gives **83 %** whenever the engine feeds it back to back (fit: 48 GB/s; ceiling 83 %)",
+      "The engine runs dry at about **half of the job boundaries**: **18 %** of the active span idle",
+      "Every restart streams the first descriptor at **34 instead of 47 GB/s**: the pipeline refill",
+      "Inside the channel a request waits a median **40 ns** for its read command (in-channel latency 45 ns, p90 60 ns; recorder databases): the controller is **starved, not congested**; the ceiling test's requests waited 1.3 us"
+     ]
+    },
+    {
+     "heading": "Arithmetic"
+    },
+    {
+     "bullets": [
+      "0.82 streaming x 0.71 of peak = **0.58** (measured 0.59)",
+      "Gaps gone and no restarts → 1.00 x 0.83 = **the ceiling**"
+     ]
+    },
+    {
+     "heading": "Why the boundary runs dry"
+    },
+    {
+     "bullets": [
+      "The owner composes job j+1's gather only once job j+1 is taken and its list and query have landed; on 64-row jobs that chain is longer than the 0.8 us gather it must hide behind",
+      "The control core is not saturated (0.59 of 0.86 us busy): it is **serialised**, not slow"
+     ]
+    }
+   ],
+   "right": {
+    "items": [
+     {
+      "heading": "Not the reason",
+      "color": "blue"
+     },
+     {
+      "bullets": [
+       "the DRAM's page behaviour (same rows reach 83 % in the ceiling)",
+       "the control core's speed (busy 68 % of the pitch)",
+       "head-of-line blocking on the tensor unit (1 % of the window, median)",
+       "the mesh: the local gathers never cross it"
+      ]
+     }
+    ]
+   },
+   "left_width": 5.4
+  },
+  {
+   "title": "Result: neither lever moves it",
+   "bullets": [
+    "Same point, same build, no markers (the markers themselves cost 2.5 %): **split K and V, 3 slots: 1903 GB/s, 60.2 % while active** (queue depth 21.3, latency 462 ns)",
+    "**Ring depth 4** (one more batch buffer queued; depth 5 does not fit the 512 KB TCDM): **1860 GB/s, 59.7 %** → {red|no gain}; the channel sees the same queue (20.8) and latency (461 ns): the engine is not short of queued descriptors, its queue is **empty** at the boundary",
+    "**Pair gather** (one descriptor per batch, each token's K and V together, 0.98 activations per row): **1718 GB/s, 54.8 %** → {red|-5 points}: the stream per batch is shorter and the chain longer (the score GEMM waits for the V rows too), the channel queue shallower (16.7)",
+    "**Pair gather with depth 4: 1738 GB/s, 54.7 %** while active (queue 16.9): the two levers together do not add up to a gain either",
+    "→ neither the descriptor shape nor the slot count is the lever; **the job boundary of the control chain is**"
+   ]
+  },
+  {
+   "title": "Next step: feed the engine across the job boundary",
+   "left": [
+    {
+     "heading": "What the protocol must deliver"
+    },
+    {
+     "bullets": [
+      "The gather of job j+1 **posted before job j's gather drains**, as a command block with the condition 'list landed' evaluated by the engine's port → no core between the landing and the issue",
+      "The pulls of list and query issued at the take, **two or three jobs ahead**, so that they have landed by then; four or five contexts and landing slots hold the depth",
+      "Composition once per job (looped blocks): 0.59 us of core time per job becomes about 120 words"
+     ]
+    },
+    {
+     "heading": "Cheap test first"
+    },
+    {
+     "bullets": [
+      "In today's kernel: take and pull two jobs ahead and compose the next gather right after the current issue; measure whether the gaps vanish and the rate climbs to the ceiling (4x4 with one-batch jobs, then 8x8)"
+     ]
+    },
+    {
+     "heading": "Then"
+    },
+    {
+     "bullets": [
+      "The micro-architectural design note from the four hand-over lists, with contexts and slots as the first-order parameter"
+     ]
+    }
+   ],
+   "right": {
+    "items": [
+     {
+      "heading": "Record",
+      "color": "green"
+     },
+     {
+      "bullets": [
+       "KB note `DISCUSSION_2026-12-11_channel-ceiling-and-job-pitch.md`",
+       "tools `job_pitch.py`, `gather_anatomy.py`, `head_blocking.py`",
+       "records `experiments/sparse_attention_framework/protocol/`"
+      ]
+     }
+    ]
+   },
+   "left_width": 5.6
+  },
+  {
+   "title": "Result: nine fix rounds, 4x4 and 8x8",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_rounds_active.png",
+   "caption": "Channel bandwidth used while active, per round (uniform list, 4-token blocks, job FIFO and templates; the 8x8 at 64-row jobs, the 4x4 at 256-row jobs). Rounds 1-4 and 8-9 change the kernel (9 adds a third DMA engine); 5 and 7 the mesh interface and routers; 6 the contexts."
+  },
+  {
+   "title": "Result: what the rounds taught",
+   "bullets": [
+    "**Rounds 1-4 (conditions, memory-backed FIFO, one-transfer return, lean loop): no gain.** Core 0's loop was never the pacer; the register port costs 0.034 us per job",
+    "**Round 5, 256 outstanding requests per tile: {green|4x4 82 → 96 %}, {green|8x8 60 → 63.5 %}.** The channel streams V descriptors at 53 GB/s; the 16-KB-descriptor ceiling, measured: **99 %**",
+    "**Rounds 6 and 7 (eight contexts; VOQ routers): no gain.** The pull latency grows with the number in flight at any lead time and under any router: it is not the path",
+    "**Round 8, the returns moved to the gather engine: {red|8x8 56 %}, {red|4x4 80 %}** — but the pulls alone on engine 2 land in **0.12 us** instead of 2.9: the queue was the problem",
+    "**Round 9, a third DMA engine for the returns: {green|8x8 64 → 74.9 %}**, every channel between 70 and 79 %, the 4x4 back at 97 %"
+   ]
+  },
+  {
+   "title": "Result: the queue, not the path",
+   "bullets": [
+    "## What the kernel's conditions wait for",
+    "A transfer's **retirement** on its engine's single in-order queue: a pull retires only after every earlier return and pull on that queue, twelve in flight, however early its own data landed",
+    "A 2-KB remote write takes 0.6 us alone and 3 to 5 us queued; a 512-byte pull behind it the same: **the returns poison whatever queue they share** (engine 2: the lists late; the gather engine: the gathers late)",
+    "## The protocol's rule, measured",
+    "Layer C: a counter per completion kind is valid only with an **in-order queue per kind**. Today's kernel had pulls and returns on one queue",
+    "Round 9 restores it: pulls on engine 2, returns on a third engine, gathers on the first → the list lands 1 us before the engine runs dry, the pull latency 0.3 us",
+    "## What remains at 75 %",
+    "The tensor unit's single queue: the score GEMM of job j+1 waits behind the back GEMM of job j through the 0.35 us softmax latency (the score GEMM starts 1.05 us after its K landed) — **decision A7/A8**, two queues on the tensor unit"
+   ]
+  },
+  {
+   "title": "Result: round 10 ran, the tensor unit's two queues in software",
+   "bullets": [
+    "**Round 10 (A7/A8 in software)** — a batch's back GEMM enqueued in the next batch's command block, after that batch's score GEMM, so the unit computes the next scores while the softmax runs",
+    "On the tensor unit it worked: the score GEMM starts the moment K lands; but the control core's block fill grew to 0.197 us per job and the 8x8 fell to **72.7 %** (the 4x4 98.8 %)",
+    "The hardware form (two in-order queues on the tensor unit, one per completion kind, a counter each) stays the protocol's cluster; in software it does not pay at 64-row jobs",
+    "Bookkeeping settled on the way: the launchers export the time limit; a kernel option is a define only if the generator lists it; a 4x4 point under an installed 8x8 hardware tree hangs"
+   ]
+  },
+  {
+   "title": "Status: where we stand, in plain words",
+   "bullets": [
+    "## The goal",
+    "Each memory channel busy **80 %** of the time while it is in use (the ramp-up and the tail of a step set aside); 8x8 mesh, 64 requesters, the serving workload",
+    "## Where we are",
+    "Baseline kernel **55 %** → round 9 **74.9 %** → round 15 **R15FULL %** on the full 8x8 (the short 8x8: 76.3 → **78.5 %**); the 4x4 at 97 to 99 % since round 5",
+    "## The three things that cost time, found one after the other",
+    "**1. One queue for two kinds of transfer** (rounds 8 and 9): the returns of partial results and the pulls of lists shared one in-order DMA queue; a 512-byte pull waited behind 2-KB returns. A third engine for the returns: {green|+11 points}",
+    "**2. The chain at the job boundary** (rounds 10 and 11): the control core composes the next gather only after the next job's list has landed; the engine runs dry at half of the boundaries. Rewriting that chain gained little: {orange|the core was not the pacer once measured without markers}",
+    "**3. The merge core's hidden stall** (round 15): on every cluster one core both folds the partials that come back for its own query and returns partials to other clusters. While it folds (64 folds of 0.28 us per step) it returns nothing, the job contexts behind those returns stay full, and the owner's loop stops for **8 to 10 us** per step. Folds on their own core: {green|R15DELTA}",
+    "## What the misses taught",
+    "The engine was never short of queued work (rounds 6, 14), the mesh path was never the limit (round 7), and the fine markers themselves distorted the control core's loop by 40 % (rounds 10 to 12 chased a pacer that was an artefact)"
+   ]
+  },
+  {
+   "title": "Result: rounds 10 to 14, what each one taught",
+   "bullets": [
+    "**Round 10, the back GEMM deferred into the next block (A7/A8 in software): {red|72.7 %}** (from 74.9). The tensor unit no longer waits for the softmax, but the bigger command block costs the control core 0.197 us per job",
+    "**Round 11, the lean open: 74.2 %.** The block fill trimmed to 0.166 us; the loop's remaining 0.66 us per job is 90 % tensor-unit register writes and TCDM stores under the gather's 53 GB/s",
+    "**Round 12, looped command blocks (the fetch unit adds strides, 36 writes per job become a pointer write): {red|66.5 %, dropped}** after four defects (template poisoning across clusters, stale conditions, the pending row count, the transposer threshold) — two hangs of two hours each to diagnose",
+    "**Measured without markers**: the control core's pitch is **0.663 us**, under the gather's 0.70 — it is not the pacer; the markers stretch it to 0.94. A core that never waits for a bank (upper bound) gains **+0.9 points** → the loop is not where the time goes",
+    "**Round 13, the requester's send off the control core: {red|73.0 % (short 8x8, from 76.3)}.** **Round 14, the gathers issued two jobs ahead (three forms): {red|61 to 63 %}** — the engine already holds 2.5 transfers in its queue and streams at 89 % of the channel while the owner is active; earlier gathers only queue behind older ones",
+    "**Eight contexts: 76.9 % (short, +0.6)**; the pair gather (one 512-byte request per token) fails the network audit → both set aside",
+    "→ by round 14 the engine, the path and the control core were each shown not to be the limit: {blue|the idle time had to be the owners stopping altogether}"
+   ]
+  },
+  {
+   "title": "Result: round 15, the merge core's hidden stall",
+   "bullets": [
+    "Each tick: one K gather issued by the owner's control core on a requester cluster (short 8x8, 16 requesters). **Before**: every one of the 16 stalls for 8 to 10 us (red) when its own query's 64 partials come back — the merge core folds them and returns nothing meanwhile. **After**: the folds on the last softmax core, the merge core only returns; the window **21.7 → 14.3 us**, aggregate 1256 → **1453 GB/s**, while active 76.3 → **78.5 %**",
+    "Why the metric hid it: the stall sits in the middle of the active span, so it counts as 'active but idle'; on the full point every cluster is a requester, so every owner pays it once per step"
+   ],
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_fold_core_stall.png"
+  },
+  {
+   "title": "Next step: what is left to 80 %, and the decision",
+   "left": [
+    {
+     "heading": "Where the last points are"
+    },
+    {
+     "bullets": [
+      "The ceiling is **83 %** at 4-token blocks (87 at 8): 80 % leaves 3 points of margin",
+      "The engine delivers 89 % of the channel while the owner is active; the rest is the owners' idle time: short waits for a free context (0.9 us per owner per step) and the clusters finishing at different times",
+      "The traced round-15 point says which of the two remains (R15TRACED)"
+     ]
+    },
+    {
+     "heading": "Decision (user, 2026-12-12)"
+    },
+    {
+     "bullets": [
+      "The exploration stops after round 15; the state of the rounds is recorded in the note and in this deck",
+      "The programming model stays as built (owner pushes the partial, command blocks via the fetch unit, counter scoreboard) until 80 %; then the alignment to the agreed protocol (headers pushed, payloads pulled, function-pointer dispatch, out-of-order engine start) is discussed on measured ground"
+     ]
+    }
+   ],
+   "right": {
+    "items": [
+     {
+      "heading": "What the rounds settled for the protocol",
+      "color": "green"
+     },
+     {
+      "bullets": [
+       "a queue per completion kind is not optional (rounds 8, 9)",
+       "a core that folds must not be the core that returns (round 15)",
+       "the memory-backed FIFO, the one-transfer return, conditions instead of waits: free, no gain here",
+       "looped command blocks: not worth their defects at 64-row jobs"
+      ]
+     },
+     {
+      "heading": "Record",
+      "color": "blue"
+     },
+     {
+      "bullets": [
+       "KB note `DISCUSSION_2026-12-11_channel-ceiling-and-job-pitch.md` (sections 1 to 15)",
+       "kernel options `fold_core`, `gather_ahead`, `send_on_mc`, `slot_free_early`, `cb_loop` (the last four off)",
+       "figures `protocol/slides/`, records `protocol/`"
+      ]
+     }
+    ]
+   },
+   "left_width": 5.4
+  },
+  {
+   "title": "Backup: fifteen rounds, 4x4 and 8x8",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/slides/slide_rounds_active.png",
+   "caption": "Channel bandwidth used while active, per round (the 8x8 at 64-row jobs, the 4x4 at 256-row jobs). Rounds 13 and 14 and the eight-context and pair-gather tests were decided on the short 8x8 (16 requesters) and are not drawn."
+  },
+  {
+   "title": "Backup: round 15, 8x8, used/available per channel",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-64-requesters_B_lsa-iid-seed1_4-token-blocks_fold-core-stripe4.png",
+   "caption": "Round 15 (the folds on their own core): used/available per channel over the window and while active (0..1)."
+  },
+  {
+   "title": "Backup: round 9, 8x8, used/available per channel",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-64-requesters_B_lsa-iid-seed1_4-token-blocks_third-engine-returns-stripe4.png",
+   "caption": "Round 9 (third engine for the returns): used/available per channel over the window and while active (0..1)."
+  },
+  {
+   "title": "Backup: round 5, 8x8, used/available per channel",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-64-requesters_B_lsa-iid-seed1_4-token-blocks_ni256-one-return-ring-lean-loop-stripe4.png",
+   "caption": "Round 5 (256 outstanding, one-transfer return, lean loop): used/available per channel over the window and while active (0..1)."
+  },
+  {
+   "title": "Backup: the 4x4 point's channel map",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_4x4-3D_MulticastQuery_uniform_16req_job-fifo-command-template-stripe4.png",
+   "caption": "Uniform 4x4, 4-token blocks, job FIFO + templates: 73 % over the window, 82 % while active, channels active 86 to 92 % of the window."
+  },
+  {
+   "title": "Backup: the 8x8 point's channel map",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-3D_MulticastQuery_uniform_64req_job-fifo-command-template-stripe4.png",
+   "caption": "Uniform 8x8, 4-token blocks, job FIFO + templates: 50 % over the window, 59 % while active, channels active 85 % of the window."
+  },
+  {
+   "title": "Backup: the ceiling on 64 channels",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_8x8-3D_MulticastQuery_uniform_64req_local-only-ceiling-stripe4-8.png",
+   "caption": "Local-only gathers, 8x8: 79 / 80 % over the window, 83 / 87 % while active at 4 / 8-token blocks."
+  },
+  {
+   "title": "Backup: the ceiling on 16 channels",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_heatmap_4x4-3D_MulticastQuery_uniform_16req_local-only-ceiling-stripe4-8.png",
+   "caption": "Local-only gathers, 4x4: 83 / 84 % over the window, 85 / 87 % while active."
+  },
+  {
+   "title": "Backup: head-of-line blocking on the uniform 8x8",
+   "image": "/scratch2/bowwang/qs3d_3d_model/experiments/sparse_attention_framework/protocol/stage10_scatter_8x8-3D_MulticastQuery_uniform_64req_head-blocking-stripe4.png",
+   "caption": "Tensor-unit idle while its head command is blocked and a younger one is ready: 1 % of the window on the median owner, 4.6 % at most; the DMA engine and the transposer never."
+  }
+ ]
+}

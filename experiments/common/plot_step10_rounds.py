@@ -24,7 +24,8 @@ rounds = [("baseline\n(no markers)", "job-fifo-command-template_ndesc3_stripe4",
           ("9 third engine\nfor returns", "third-engine-returns_job-fifo-command-template_ra6_stripe4", "third-engine-returns_job-fifo-command-template_ra6_stripe4", VD3, VD3),
           ("10 deferred\nback GEMM", "deferred-back-gemm_job-fifo-command-template_ra6_stripe4", "deferred-back-gemm_job-fifo-command-template_ra6_stripe4", VD3, VD3),
           ("11 lean\nopen", "lean-open_job-fifo-command-template_ra6_stripe4", "lean-open_job-fifo-command-template_ra6_stripe4", VD3, VD3),
-          ("12 looped\nblocks (dropped)", "looped-blocks_job-fifo-command-template_ra6_stripe4", "looped-blocks_job-fifo-command-template_ra6_stripe4", VD3, VD3)]
+          ("12 looped\nblocks (dropped)", "looped-blocks_job-fifo-command-template_ra6_stripe4", "looped-blocks_job-fifo-command-template_ra6_stripe4", VD3, VD3),
+          ("15 folds on\ntheir own core", "fold-core_job-fifo-command-template_ra6_stripe4", "fold-core_job-fifo-command-template_ra6_stripe4", VD3, VD3)]
 labels, a44, a88, g88 = [], [], [], []
 for lab, n8, n4, v8, v4 in rounds:
     r8 = active(v8.format(m="m8_"), f"8x8_B_lsa-iid_seed1_r64_{n8}"); r4 = active(v4.format(m=""), f"4x4_B_lsa-iid_seed1_r16_{n4}")
