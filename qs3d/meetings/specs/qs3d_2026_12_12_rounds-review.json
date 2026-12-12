@@ -365,7 +365,7 @@
     },
     {
      "bullets": [
-      "The ceiling is **83 %** at 4-token blocks (87 at 8): 80 % leaves 3 points of margin",
+      "The DRAM is not the limit: with 256 requests in flight per tile the local-only ceiling is **99 %** (round 5, 16-KB descriptors, 8x8), and the 4x4 reaches **98.9 %** on the real sparse workload; the 83 % of 2026-12-11 was the old interface's 64 in flight",
       "Round 15, the full 8x8 without markers: the control core's pitch is **0.69 us**, the gather's own length → the engine paces; no owner stalls longer than 1.5 us any more",
       "What remains: **4.2 us of short waits per owner per step** (9 % of the 48-us window: the context waits and the job boundaries, 64 of them), and the engine's streaming rate inside its activity (85 to 89 % of the channel: the request pipeline refills at every descriptor). 0.91 x 0.85 = **0.77**",
       "Traced: the fold core carries the 64 folds (23 us per step, 0.36 each) off the merge core; the returns' 4-byte ring tickets take 0.8 us behind the 2-KB partial on the same in-order engine"
