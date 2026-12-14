@@ -53,14 +53,30 @@ for node, f in sorted(rec.items()):
     t_ev = np.concatenate([arr, done]); d_ev = np.concatenate([np.ones(len(arr)), -np.ones(len(done))]); o = np.lexsort((d_ev, t_ev)); t_ev, occ = t_ev[o], np.cumsum(d_ev[o])
     grid = np.arange(arr.min() - 100, done.max() + 100, 50.0); occ_grid = occ[np.clip(np.searchsorted(t_ev, grid, side="right") - 1, 0, len(occ) - 1)]; occ_grid[grid < t_ev[0]] = 0
     series = {"t_ns": grid.round(1).tolist(), "depth": occ_grid.astype(int).tolist()}
+    # the data bus's busy share per 50-ns cell (two pseudo channels), against the bursts inside the controller in that cell
+    sb = np.array([t["rd_strobe"][0] for t in rows], dtype=float)[order] * scale; se = np.array([t["rd_strobe"][1] for t in rows], dtype=float)[order] * scale
+    busy = np.zeros(len(grid)); cell = 50.0
+    for b, e in zip(sb, se):                                                 # a strobe (1.1 ns) lies inside one cell, or straddles two
+        i = int((b - grid[0]) // cell)
+        if 0 <= i < len(grid):
+            end_i = grid[i] + cell
+            busy[i] += min(e, end_i) - b
+            if e > end_i and i + 1 < len(grid): busy[i + 1] += e - end_i
+    busy_share = busy / (cell * 2)
     mid = (grid > arr.min() + 2000) & (grid < arr.max() - 2000)
+    bus_by_depth = []
+    for lo, hi in zip(bins, bins[1:]):
+        m = mid & (occ_grid >= lo) & (occ_grid < hi)
+        if m.sum() < 20: continue
+        bus_by_depth.append({"depth_from": lo, "depth_to": hi, "cells": int(m.sum()), "share_of_time": float(m.sum() / mid.sum()), "bus_busy": float(busy_share[m].mean())})
     active = occ_grid[mid]
     at_cap = float(np.mean(active >= 128)) if len(active) else 0.0
     result[node] = {"unit": unit, "clk": clk, "phase_names": names, "bursts": len(rows), "hit": float((kind == 0).mean()), "empty": float((kind == 1).mean()), "conflict": float((kind == 2).mean()),
                     "depth_at_arrival_mean": float(depth.mean()), "residence_mean_ns": float((resp - arr).mean()), "inside_mean": float(np.mean(active)) if len(active) else 0.0, "inside_max": int(occ.max()), "share_above_128": at_cap,
-                    "by_depth": table, "series": series}
+                    "by_depth": table, "bus_by_depth": bus_by_depth, "bus_busy_mean": float(busy_share[mid].mean()), "series": series}
     print("cluster %d: %d bursts; hit %.1f %% empty %.1f %% conflict %.1f %%; bursts inside the controller: at arrival mean %.1f, over the middle of the step mean %.1f, max %d (%.0f %% of the time above 128); residence REQ->RESP mean %.0f ns" % (
         node, len(rows), 100 * result[node]["hit"], 100 * result[node]["empty"], 100 * result[node]["conflict"], depth.mean(), result[node]["inside_mean"], result[node]["inside_max"], 100 * at_cap, (resp - arr).mean()))
     for r in table: print("   depth %4d-%-4s n %6d  hit %.2f empty %.2f conflict %.2f  residence %.0f ns" % (r["depth_from"], r["depth_to"] if r["depth_to"] < 10**9 else "", r["n"], r["hit"], r["empty"], r["conflict"], r["residence_mean_ns"]))
+    print("   bus busy over the middle of the step: %.1f %%; by bursts inside the controller: %s" % (100 * busy_share[mid].mean(), ", ".join("%d-%s: %.0f %% of the time, bus %.0f %%" % (r["depth_from"], r["depth_to"] if r["depth_to"] < 10**9 else "", 100 * r["share_of_time"], 100 * r["bus_busy"]) for r in bus_by_depth)))
     db.close()
 json.dump(result, open(out, "w")); print("wrote", out)
