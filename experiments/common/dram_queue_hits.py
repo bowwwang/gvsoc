@@ -23,14 +23,14 @@ for node, f in sorted(rec.items()):
     tx = {}
     for tid, addr, cmd, tgen in db.execute("SELECT ID, Address, Command, TimeOfGeneration FROM Transactions WHERE Command='R'"):
         tx[tid] = {"addr": addr, "gen": tgen, "arr": None, "done": None, "act": 0, "pre": 0, "rd_strobe": None}
-    for name, b, e, sb, se, tid in db.execute("SELECT PhaseName, PhaseBegin, PhaseEnd, DataStrobeBegin, DataStrobeEnd, Transact FROM Phases"):
+    for name, b, e, sb, se, tid, rk, bg, bk in db.execute("SELECT PhaseName, PhaseBegin, PhaseEnd, DataStrobeBegin, DataStrobeEnd, Transact, Rank, BankGroup, Bank FROM Phases"):
         t = tx.get(tid)
         if t is None: continue
         if name in ("REQ", "BEGIN_REQ"): t["arr"] = b if t["arr"] is None else min(t["arr"], b)
         elif name in ("RESP", "BEGIN_RESP", "END_RESP"): t["done"] = e if t["done"] is None else max(t["done"], e)
         elif name == "ACT": t["act"] += 1
         elif name in ("PRE", "PREPB", "PREAB"): t["pre"] += 1
-        elif name in ("RD", "RDA"): t["rd_strobe"] = (sb, se)
+        elif name in ("RD", "RDA"): t["rd_strobe"] = (sb, se); t["bank"] = rk * 1000 + bg * 100 + bk
     # the controller holds a transaction from its REQ (accepted by DRAMSys) to the end of its read data strobe; the RESP phase
     # is the bridge taking the data, a little later. A transaction is one 32-byte burst: the bridge slices every 256-byte request
     # of the engine into eight. The controller's buffer holds at most 128 of them (MaxActiveTransactions): 4 KB, 16 requests.
@@ -63,7 +63,18 @@ for node, f in sorted(rec.items()):
             busy[i] += min(e, end_i) - b
             if e > end_i and i + 1 < len(grid): busy[i + 1] += e - end_i
     busy_share = busy / (cell * 2)
+    # the distinct banks engaged by the bursts inside the controller, per cell
+    bank = np.array([t["bank"] for t in rows])[order]
+    banks = np.zeros(len(grid), dtype=int)
+    for gi, tg in enumerate(grid):
+        lo = np.searchsorted(arr, tg - 3000); hi = np.searchsorted(arr, tg, side="right")
+        m = done[lo:hi] > tg
+        banks[gi] = len(np.unique(bank[lo:hi][m])) if m.any() else 0
     mid = (grid > arr.min() + 2000) & (grid < arr.max() - 2000)
+    bus_by_banks = []
+    for lo_, hi_ in ((0, 1), (1, 8), (8, 16), (16, 24), (24, 32), (32, 40), (40, 48), (48, 65)):
+        m = mid & (banks >= lo_) & (banks < hi_)
+        if m.sum() >= 20: bus_by_banks.append({"banks_from": lo_, "banks_to": hi_, "share_of_time": float(m.sum() / mid.sum()), "bus_busy": float(busy_share[m].mean()), "bursts_inside": float(occ_grid[m].mean())})
     bus_by_depth = []
     for lo, hi in zip(bins, bins[1:]):
         m = mid & (occ_grid >= lo) & (occ_grid < hi)
@@ -73,10 +84,11 @@ for node, f in sorted(rec.items()):
     at_cap = float(np.mean(active >= 128)) if len(active) else 0.0
     result[node] = {"unit": unit, "clk": clk, "phase_names": names, "bursts": len(rows), "hit": float((kind == 0).mean()), "empty": float((kind == 1).mean()), "conflict": float((kind == 2).mean()),
                     "depth_at_arrival_mean": float(depth.mean()), "residence_mean_ns": float((resp - arr).mean()), "inside_mean": float(np.mean(active)) if len(active) else 0.0, "inside_max": int(occ.max()), "share_above_128": at_cap,
-                    "by_depth": table, "bus_by_depth": bus_by_depth, "bus_busy_mean": float(busy_share[mid].mean()), "series": series}
+                    "by_depth": table, "bus_by_depth": bus_by_depth, "bus_busy_mean": float(busy_share[mid].mean()), "banks_engaged_mean": float(banks[mid].mean()), "bus_by_banks": bus_by_banks, "series": dict(series, banks=banks.tolist())}
     print("cluster %d: %d bursts; hit %.1f %% empty %.1f %% conflict %.1f %%; bursts inside the controller: at arrival mean %.1f, over the middle of the step mean %.1f, max %d (%.0f %% of the time above 128); residence REQ->RESP mean %.0f ns" % (
         node, len(rows), 100 * result[node]["hit"], 100 * result[node]["empty"], 100 * result[node]["conflict"], depth.mean(), result[node]["inside_mean"], result[node]["inside_max"], 100 * at_cap, (resp - arr).mean()))
     for r in table: print("   depth %4d-%-4s n %6d  hit %.2f empty %.2f conflict %.2f  residence %.0f ns" % (r["depth_from"], r["depth_to"] if r["depth_to"] < 10**9 else "", r["n"], r["hit"], r["empty"], r["conflict"], r["residence_mean_ns"]))
+    print("   banks engaged by the bursts inside: mean %.1f of 64; bus busy by banks engaged: %s" % (banks[mid].mean(), ", ".join("%d-%d: %.0f %% of the time, bus %.0f %%" % (r["banks_from"], r["banks_to"] - 1, 100 * r["share_of_time"], 100 * r["bus_busy"]) for r in bus_by_banks)))
     print("   bus busy over the middle of the step: %.1f %%; by bursts inside the controller: %s" % (100 * busy_share[mid].mean(), ", ".join("%d-%s: %.0f %% of the time, bus %.0f %%" % (r["depth_from"], r["depth_to"] if r["depth_to"] < 10**9 else "", 100 * r["share_of_time"], 100 * r["bus_busy"]) for r in bus_by_depth)))
     db.close()
 json.dump(result, open(out, "w")); print("wrote", out)
