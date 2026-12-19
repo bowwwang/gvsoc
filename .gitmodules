@@ -1,9 +1,9 @@
 [submodule "core"]
 	path = core
-	url = https://github.com/gvsoc/gvsoc-core.git
+	url = https://github.com/bowwwang/gvsoc-core.git
 [submodule "pulp"]
 	path = pulp
-	url = https://github.com/gvsoc/gvsoc-pulp.git
+	url = https://github.com/bowwwang/gvsoc-pulp.git
 [submodule "gvtest"]
 	path = gvtest
 	url =  https://github.com/gvsoc/gvtest.git
@@ -21,5 +21,5 @@
 	url = https://github.com/gvsoc/gvsoc-engine.git
 [submodule "soft_hier_sdk"]
 	path = soft_hier_sdk
-	url = git@github.com:pulp-platform/softhier-sdk.git
-	branch = qs3d_dev
+	url = git@github.com:bowwwang/softhier-sdk.git
+	branch = bowwang/mem3d
